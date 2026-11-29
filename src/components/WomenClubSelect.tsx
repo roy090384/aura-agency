@@ -51,19 +51,27 @@ export const WomenClubSelect: React.FC<WomenClubSelectProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const normalizeSearch = (str: string) =>
+    str
+      .toLowerCase()
+      .replace(/petach/g, 'petah')
+      .replace(/["'״׳.\-_]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
   const filteredPremier = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeSearch(searchQuery);
     if (!q) return PREMIER_LEAGUE_CLUBS;
     return PREMIER_LEAGUE_CLUBS.filter(
-      c => c.nameEn.toLowerCase().includes(q) || c.nameHe.toLowerCase().includes(q)
+      c => normalizeSearch(c.nameEn).includes(q) || normalizeSearch(c.nameHe).includes(q)
     );
   }, [searchQuery]);
 
   const filteredNational = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeSearch(searchQuery);
     if (!q) return NATIONAL_LEAGUE_CLUBS;
     return NATIONAL_LEAGUE_CLUBS.filter(
-      c => c.nameEn.toLowerCase().includes(q) || c.nameHe.toLowerCase().includes(q)
+      c => normalizeSearch(c.nameEn).includes(q) || normalizeSearch(c.nameHe).includes(q)
     );
   }, [searchQuery]);
 
@@ -146,14 +154,14 @@ export const WomenClubSelect: React.FC<WomenClubSelectProps> = ({
           </div>
 
           {/* Grouped Club Options */}
-          <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
             {/* Group 1: Women's Premier League */}
             {filteredPremier.length > 0 && (
               <div>
                 <div className="px-3 py-1.5 text-[11px] font-bold bg-emerald-50/80 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 sticky top-0">
                   {language === 'he'
-                    ? "ליגת העל לנשים (Women's Premier League)"
-                    : "Women's Premier League (ליגת העל לנשים)"}
+                    ? `ליגת העל לנשים (${filteredPremier.length})`
+                    : `Women's Premier League (${filteredPremier.length})`}
                 </div>
                 {filteredPremier.map(club => {
                   const isSelected = matchedClub?.id === club.id && !isCustomMode;
@@ -185,8 +193,8 @@ export const WomenClubSelect: React.FC<WomenClubSelectProps> = ({
               <div>
                 <div className="px-3 py-1.5 text-[11px] font-bold bg-sky-50/80 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 sticky top-0">
                   {language === 'he'
-                    ? "ליגה לאומית לנשים (Women's National League)"
-                    : "Women's National League (ליגה לאומית לנשים)"}
+                    ? `ליגה לאומית לנשים (${filteredNational.length})`
+                    : `Women's National League (${filteredNational.length})`}
                 </div>
                 {filteredNational.map(club => {
                   const isSelected = matchedClub?.id === club.id && !isCustomMode;
