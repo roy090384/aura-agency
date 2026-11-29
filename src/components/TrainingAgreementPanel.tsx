@@ -75,6 +75,8 @@ const BIGGER_CLUB_SUGGESTIONS_FEMALE = [
   'ASA Tel Aviv University',
   'Maccabi Holon',
   'Hapoel Petah Tikva',
+  'Maccabi Haifa',
+  'Maccabi Petach Tikva',
   'Europe / UEFA Top Clubs',
   'NCAA / US Pro (NWSL / USL)'
 ];

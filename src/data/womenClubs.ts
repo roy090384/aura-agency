@@ -30,7 +30,9 @@ export const ISRAELI_WOMEN_CLUBS: WomenClubOption[] = [
   { id: 'wnl-tzur-shalom', nameEn: 'Maccabi Tzur Shalom Bialik', nameHe: 'מכבי צור שלום ביאליק', leagueGroup: 'NATIONAL' },
   { id: 'wnl-beitar', nameEn: 'Beitar Jerusalem', nameHe: 'בית"ר ירושלים', leagueGroup: 'NATIONAL' },
   { id: 'wnl-acre', nameEn: 'Hapoel Acre', nameHe: 'הפועל עכו', leagueGroup: 'NATIONAL' },
-  { id: 'wnl-bnot-yehuda', nameEn: 'Bnot Yehuda', nameHe: 'בנות יהודה', leagueGroup: 'NATIONAL' }
+  { id: 'wnl-bnot-yehuda', nameEn: 'Bnot Yehuda', nameHe: 'בנות יהודה', leagueGroup: 'NATIONAL' },
+  { id: 'wnl-maccabi-haifa', nameEn: 'Maccabi Haifa', nameHe: 'מכבי חיפה', leagueGroup: 'NATIONAL' },
+  { id: 'wnl-maccabi-pt', nameEn: 'Maccabi Petach Tikva', nameHe: 'מכבי פתח תקווה', leagueGroup: 'NATIONAL' }
 ];
 
 export const PREMIER_LEAGUE_CLUBS = ISRAELI_WOMEN_CLUBS.filter(c => c.leagueGroup === 'PREMIER');
