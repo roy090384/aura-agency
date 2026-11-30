@@ -17,10 +17,12 @@ import {
 import { convertMarketValueString, formatCurrencyAmount } from '../utils/currency';
 import {
   estimatePlayerTrainingCompensation,
+  evaluateFemaleMinorTransferEligibility,
   formatIls,
   getDefaultNextTransferWindowDate,
   getSavedFemaleCpiPct
 } from '../utils/trainingCompensation';
+import { FemaleMinorEligibilityCard } from './FemaleMinorEligibilityCard';
 import { 
   X, 
   Calendar, 
@@ -363,6 +365,32 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                   </strong>
                 </div>
               </div>
+
+              {/* Minor Female Player Transfer Eligibility & Timeline Card (<17) */}
+              {rosterType === 'female' && (() => {
+                const reg = player.femaleRegData;
+                const minorResult = evaluateFemaleMinorTransferEligibility({
+                  birthDate: player.birthDate,
+                  exactAge: player.age,
+                  targetDate: nextTransferWindowDate,
+                  hasTrainingAgreement: reg?.hasTrainingAgreement,
+                  trainingAgreementStartDate: reg?.trainingAgreementStartDate,
+                  trainingAgreementExpiryDate: reg?.trainingAgreementExpiryDate,
+                  noticeSubmittedDate: reg?.noticeSubmittedDate,
+                  secondHalfStartDate: reg?.secondHalfStartDate,
+                  midSeasonPrimaryMinutesPct: reg?.midSeasonPrimaryMinutesPct,
+                  midSeasonSecondaryMinutesPct: reg?.midSeasonSecondaryMinutesPct
+                });
+                if (!minorResult.isMinor) return null;
+                return (
+                  <FemaleMinorEligibilityCard
+                    result={minorResult}
+                    language={language}
+                    variant="full"
+                    showQuotaAlert
+                  />
+                );
+              })()}
 
               {/* Video highlights reel */}
               <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-center justify-between gap-3">

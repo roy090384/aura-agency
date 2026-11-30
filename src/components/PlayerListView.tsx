@@ -21,10 +21,12 @@ import { convertMarketValueString, formatCurrencyAmount } from '../utils/currenc
 import { loadIfaClubs } from '../data/ifaClubs';
 import {
   estimatePlayerTrainingCompensation,
+  evaluateFemaleMinorTransferEligibility,
   formatIls,
   getDefaultNextTransferWindowDate,
   getSavedFemaleCpiPct
 } from '../utils/trainingCompensation';
+import { FemaleMinorEligibilityCard } from './FemaleMinorEligibilityCard';
 import { 
   Search, 
   Filter, 
@@ -645,6 +647,29 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                             )}
                           </div>
                         )}
+                        {rosterType === 'female' && (() => {
+                          const reg = player.femaleRegData;
+                          const minorRes = evaluateFemaleMinorTransferEligibility({
+                            birthDate: player.birthDate,
+                            exactAge: player.age,
+                            targetDate: nextTransferWindowDate,
+                            hasTrainingAgreement: reg?.hasTrainingAgreement,
+                            trainingAgreementStartDate: reg?.trainingAgreementStartDate,
+                            trainingAgreementExpiryDate: reg?.trainingAgreementExpiryDate,
+                            noticeSubmittedDate: reg?.noticeSubmittedDate,
+                            secondHalfStartDate: reg?.secondHalfStartDate,
+                            midSeasonPrimaryMinutesPct: reg?.midSeasonPrimaryMinutesPct,
+                            midSeasonSecondaryMinutesPct: reg?.midSeasonSecondaryMinutesPct
+                          });
+                          if (!minorRes.isMinor) return null;
+                          return (
+                            <FemaleMinorEligibilityCard
+                              result={minorRes}
+                              language={language}
+                              variant="compact"
+                            />
+                          );
+                        })()}
                       </td>
 
                       {/* Assigned Agent with quick contact tooltip on hover */}
@@ -1002,6 +1027,29 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                             </div>
                           )}
                         </div>
+                      );
+                    })()}
+                    {rosterType === 'female' && (() => {
+                      const reg = player.femaleRegData;
+                      const minorRes = evaluateFemaleMinorTransferEligibility({
+                        birthDate: player.birthDate,
+                        exactAge: player.age,
+                        targetDate: nextTransferWindowDate,
+                        hasTrainingAgreement: reg?.hasTrainingAgreement,
+                        trainingAgreementStartDate: reg?.trainingAgreementStartDate,
+                        trainingAgreementExpiryDate: reg?.trainingAgreementExpiryDate,
+                        noticeSubmittedDate: reg?.noticeSubmittedDate,
+                        secondHalfStartDate: reg?.secondHalfStartDate,
+                        midSeasonPrimaryMinutesPct: reg?.midSeasonPrimaryMinutesPct,
+                        midSeasonSecondaryMinutesPct: reg?.midSeasonSecondaryMinutesPct
+                      });
+                      if (!minorRes.isMinor) return null;
+                      return (
+                        <FemaleMinorEligibilityCard
+                          result={minorRes}
+                          language={language}
+                          variant="compact"
+                        />
                       );
                     })()}
                   </div>

@@ -130,6 +130,79 @@ export interface TrackedPlayer {
   createdAt: string;
 }
 
+export type FemaleAgeBracket = '12-13' | '13-15' | '16-17' | '18-28' | '28+';
+export type FemaleParticipationTier = 'UNDER_20' | 'BETWEEN_20_50' | 'OVER_50';
+export type WomenLeagueTier = 'TOP' | 'SECOND' | 'THIRD_FOURTH';
+export type FemaleNationalTeamTier =
+  | 'NONE'
+  | 'SENIOR_10_RECENT'
+  | 'SENIOR_14_CAREER'
+  | 'YOUTH_4_RECENT';
+
+export type FemaleTransferTrigger =
+  | 'UNILATERAL_NOTICE'
+  | 'END_OF_TRAINING_AGREEMENT'
+  | 'END_OF_ADULT_AGREEMENT'
+  | 'SPORTS_LAW'
+  | 'CLUB_LIQUIDATION'
+  | 'CLUB_FAILED_RENEWAL'
+  | 'OTHER_EXEMPT';
+
+export interface FemaleLoanPeriod {
+  id: string;
+  clubName?: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+}
+
+export interface FemaleTrainingSeason {
+  id: string;
+  seasonLabel: string; // e.g. "2024/25"
+  ageBracket: FemaleAgeBracket;
+  overFiveMonths: boolean;
+  isLoanSeason?: boolean; // Loan seasons at other clubs are excluded (0 ILS & excluded from tenure)
+  primaryTeamAppearancePct?: number;   // 0-100 (League + State Cup only)
+  secondaryTeamAppearancePct?: number; // 0-100 (League + State Cup only)
+  participationTier: FemaleParticipationTier;
+}
+
+export interface FemalePlayerRegulationData {
+  // Loan history away from transferring club
+  loanPeriods?: FemaleLoanPeriod[];
+  isLoanClubOnly?: boolean;
+
+  // Training Agreement (הסכם הכשרה)
+  hasTrainingAgreement?: boolean;
+  trainingAgreementStartDate?: string;  // YYYY-MM-DD
+  trainingAgreementExpiryDate?: string; // YYYY-MM-DD
+
+  // Transfer timing & notice
+  noticeSubmittedDate?: string;   // YYYY-MM-DD
+  secondHalfStartDate?: string;   // YYYY-MM-DD
+  transferTrigger?: FemaleTransferTrigger;
+
+  // Minutes % (League + State Cup, excluding injury time & suspended/injured/ill missed games)
+  // Evaluated separately per team, NEVER combined
+  clubLacksMinutesRecords?: boolean;
+  primaryTeamMinutesPct?: number;
+  secondaryTeamMinutesPct?: number;
+  primaryTeamAppearancesPct?: number;   // Fallback if clubLacksMinutesRecords
+  secondaryTeamAppearancesPct?: number; // Fallback if clubLacksMinutesRecords
+  // Mid-season transfer eligibility (Sec 13c: season start -> start of 2nd half of season)
+  midSeasonPrimaryMinutesPct?: number;
+  midSeasonSecondaryMinutesPct?: number;
+
+  // Per-season training history (from season turning 12)
+  seasonHistory?: FemaleTrainingSeason[];
+
+  // Modifiers & destination club tier
+  destinationLeagueTier?: WomenLeagueTier;
+  isAcademySquad?: boolean;
+  seniorNtMatchesLast2Yrs?: number;
+  seniorNtMatchesCareer?: number;
+  youthNtMatchesLast2Yrs?: number;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -162,6 +235,7 @@ export interface Player {
   assists?: number;
   goalInvolvementTarget?: number;
   trainingAgreement?: TrainingAgreementData;
+  femaleRegData?: FemalePlayerRegulationData;
   createdAt: string;
 }
 

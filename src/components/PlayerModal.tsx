@@ -1,8 +1,23 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Player, PlayerPosition, PlayerStatus, YouthCategory, Language, AgentProfile, Currency } from '../types/player';
+import {
+  Player,
+  PlayerPosition,
+  PlayerStatus,
+  YouthCategory,
+  Language,
+  AgentProfile,
+  Currency,
+  FemalePlayerRegulationData,
+  FemaleTrainingSeason,
+  FemaleLoanPeriod,
+  FemaleAgeBracket,
+  FemaleParticipationTier,
+  FemaleTransferTrigger,
+  WomenLeagueTier
+} from '../types/player';
 import { TRANSLATIONS, POSITION_TRANSLATIONS, getYouthBadgeColor } from '../translations/translations';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
-import { X, User, Calendar, Shield, DollarSign, Video, Mail, Phone, Check, Tag, Cake, UserCheck, Users, Calculator } from 'lucide-react';
+import { X, User, Calendar, Shield, DollarSign, Video, Mail, Phone, Check, Tag, Cake, UserCheck, Users, Calculator, ChevronDown, ChevronUp, Plus, Trash2, AlertTriangle, GraduationCap, Award, Sparkles } from 'lucide-react';
 import { NationalitySelect } from './NationalitySelect';
 import { WomenClubSelect } from './WomenClubSelect';
 import { MaleClubSelect } from './MaleClubSelect';
@@ -14,7 +29,16 @@ import {
   estimatePlayerTrainingCompensation,
   formatIls,
   getDefaultNextTransferWindowDate,
-  getSavedFemaleCpiPct
+  getSavedFemaleCpiPct,
+  deriveFemaleSeasonsFromClubDates,
+  evaluateFemaleMinorTransferEligibility,
+  evaluateFemaleNationalTeamBonus,
+  deriveParticipationTierFromPercentages,
+  FEMALE_AGE_BRACKETS,
+  FEMALE_AGE_BRACKET_LABELS,
+  FEMALE_PARTICIPATION_LABELS,
+  FEMALE_TRANSFER_TRIGGER_OPTIONS,
+  WOMEN_LEAGUE_LABELS
 } from '../utils/trainingCompensation';
 
 interface PlayerModalProps {
@@ -107,6 +131,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
   const [assignedAgent, setAssignedAgent] = useState(agents[0]?.name || 'Roy Shpitalnik');
   const [videoHighlightsUrl, setVideoHighlightsUrl] = useState('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
   const [notes, setNotes] = useState('');
+  const [showFemaleRegPanel, setShowFemaleRegPanel] = useState(false);
+  const [femaleRegData, setFemaleRegData] = useState<FemalePlayerRegulationData>({});
 
   useEffect(() => {
     if (playerToEdit) {
@@ -135,6 +161,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       setAssignedAgent(playerToEdit.assignedAgent || '');
       setVideoHighlightsUrl(playerToEdit.videoHighlightsUrl || '');
       setNotes(playerToEdit.notes || '');
+      setFemaleRegData(playerToEdit.femaleRegData || {});
+      setShowFemaleRegPanel(false);
     } else {
       setName('');
       setPhotoUrl('');
@@ -163,6 +191,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       setAssignedAgent(agents[0]?.name || 'Roy Shpitalnik');
       setVideoHighlightsUrl('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
       setNotes('');
+      setFemaleRegData({});
+      setShowFemaleRegPanel(false);
     }
   }, [playerToEdit, isOpen, isMale, agents]);
 
@@ -207,6 +237,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       assists: playerToEdit?.assists,
       goalInvolvementTarget: playerToEdit?.goalInvolvementTarget,
       trainingAgreement: playerToEdit?.trainingAgreement,
+      femaleRegData: !isMale && Object.keys(femaleRegData).length > 0 ? femaleRegData : playerToEdit?.femaleRegData,
       createdAt: playerToEdit ? playerToEdit.createdAt : new Date().toISOString().split('T')[0],
     };
 
@@ -647,6 +678,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                       assignedAgent,
                       videoHighlightsUrl,
                       notes,
+                      femaleRegData: !isMale ? femaleRegData : undefined,
                       createdAt: playerToEdit?.createdAt || new Date().toISOString()
                     },
                     rosterType,
@@ -709,6 +741,738 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* IFA Sept 2026 Female Regulations Profile (Female Roster Only) */}
+          {!isMale && (() => {
+            const isHe = language === 'he';
+            const minorEval = evaluateFemaleMinorTransferEligibility({
+              birthDate,
+              exactAge: age,
+              targetDate: nextTransferWindowDate,
+              hasTrainingAgreement: femaleRegData.hasTrainingAgreement,
+              trainingAgreementStartDate: femaleRegData.trainingAgreementStartDate,
+              trainingAgreementExpiryDate: femaleRegData.trainingAgreementExpiryDate,
+              noticeSubmittedDate: femaleRegData.noticeSubmittedDate,
+              secondHalfStartDate: femaleRegData.secondHalfStartDate,
+              midSeasonPrimaryMinutesPct: femaleRegData.midSeasonPrimaryMinutesPct,
+              midSeasonSecondaryMinutesPct: femaleRegData.midSeasonSecondaryMinutesPct
+            });
+            const ntEval = evaluateFemaleNationalTeamBonus({
+              seniorNtMatchesLast2Yrs: femaleRegData.seniorNtMatchesLast2Yrs,
+              seniorNtMatchesCareer: femaleRegData.seniorNtMatchesCareer,
+              youthNtMatchesLast2Yrs: femaleRegData.youthNtMatchesLast2Yrs
+            });
+            const loans = femaleRegData.loanPeriods || [];
+            const seasons = femaleRegData.seasonHistory || [];
+
+            const handleAutoPopulateSeasons = () => {
+              if (!birthDate || !joinedCurrentClubDate) return;
+              const derived = deriveFemaleSeasonsFromClubDates({
+                birthDate,
+                joinedCurrentClubDate,
+                targetDate: nextTransferWindowDate,
+                loanPeriods: loans
+              });
+              setFemaleRegData(prev => ({
+                ...prev,
+                seasonHistory: derived.seasons
+              }));
+            };
+
+            return (
+              <div
+                dir={isHe ? 'rtl' : 'ltr'}
+                className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/15 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  onClick={() => setShowFemaleRegPanel(prev => !prev)}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left rtl:text-right hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 transition-colors"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                      <Shield className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>
+                        {isHe
+                          ? 'פרופיל תקנון נשים (ספט׳ 2026) — הסכם הכשרה, השאלות, דקות והיסטוריית עונות'
+                          : 'IFA Female Regulations (Sep 2026) — Training Agreement, Loans, Minutes & Seasons'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {minorEval.isMinor
+                        ? isHe
+                          ? `קטינה (${minorEval.ageAtTarget ?? age}) · ${minorEval.badgeLabelHe}`
+                          : `Minor (${minorEval.ageAtTarget ?? age}) · ${minorEval.badgeLabelEn}`
+                        : isHe
+                        ? `בוגרת (${minorEval.ageAtTarget ?? age}+) · ${seasons.length} עונות מוזנות · בונוס נבחרת +${ntEval.bonusPct}%`
+                        : `Adult (${minorEval.ageAtTarget ?? age}+) · ${seasons.length} seasons logged · NT bonus +${ntEval.bonusPct}%`}
+                    </div>
+                  </div>
+                  {showFemaleRegPanel ? (
+                    <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                </button>
+
+                {showFemaleRegPanel && (
+                  <div className="p-4 pt-3 border-t border-emerald-200/70 dark:border-emerald-900/50 space-y-4 text-xs">
+                    {/* Training Agreement & Trigger */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-2">
+                        <label className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(femaleRegData.hasTrainingAgreement)}
+                            onChange={e =>
+                              setFemaleRegData(prev => ({
+                                ...prev,
+                                hasTrainingAgreement: e.target.checked
+                              }))
+                            }
+                            className="w-4 h-4 accent-emerald-600 rounded"
+                          />
+                          <span>
+                            {isHe
+                              ? 'קיים הסכם הכשרה (חוסם עזיבה חד-צדדית; מקסימום 3 שנים לקטינה <18)'
+                              : 'Active Training Agreement (הסכם הכשרה — max 3 yrs if <18)'}
+                          </span>
+                        </label>
+
+                        {femaleRegData.hasTrainingAgreement && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                                {isHe ? 'תחילת הסכם' : 'Agreement Start'}
+                              </label>
+                              <input
+                                type="date"
+                                value={femaleRegData.trainingAgreementStartDate || ''}
+                                onChange={e =>
+                                  setFemaleRegData(prev => ({
+                                    ...prev,
+                                    trainingAgreementStartDate: e.target.value || undefined
+                                  }))
+                                }
+                                className="w-full px-2 py-1.5 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                                {isHe ? 'תאריך סיום הסכם' : 'Agreement Expiry'}
+                              </label>
+                              <input
+                                type="date"
+                                value={femaleRegData.trainingAgreementExpiryDate || ''}
+                                onChange={e =>
+                                  setFemaleRegData(prev => ({
+                                    ...prev,
+                                    trainingAgreementExpiryDate: e.target.value || undefined
+                                  }))
+                                }
+                                className="w-full px-2 py-1.5 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {minorEval.trainingAgreementOver3YearsWarning && (
+                          <div className="p-2 rounded border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 text-[11px] flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {isHe
+                                ? 'חריגה: מקסימום הסכם לשחקנית מתחת לגיל 18 הוא 3 שנים.'
+                                : 'Max Training Agreement length under age 18 is 3 years.'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            {isHe ? 'עילת העברה / תרחיש' : 'Transfer Trigger / Scenario'}
+                          </label>
+                          <select
+                            value={femaleRegData.transferTrigger || 'UNILATERAL_NOTICE'}
+                            onChange={e =>
+                              setFemaleRegData(prev => ({
+                                ...prev,
+                                transferTrigger: e.target.value as FemaleTransferTrigger
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                          >
+                            {FEMALE_TRANSFER_TRIGGER_OPTIONS.map(opt => (
+                              <option key={opt.value} value={opt.value}>
+                                {isHe ? opt.labelHe : opt.labelEn}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'מועד הודעת עזיבה' : 'Notice Date'}
+                            </label>
+                            <input
+                              type="date"
+                              value={femaleRegData.noticeSubmittedDate || ''}
+                              onChange={e =>
+                                setFemaleRegData(prev => ({
+                                  ...prev,
+                                  noticeSubmittedDate: e.target.value || undefined
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'תחילת מחצית שנייה' : '2nd Half Start Date'}
+                            </label>
+                            <input
+                              type="date"
+                              value={femaleRegData.secondHalfStartDate || ''}
+                              onChange={e =>
+                                setFemaleRegData(prev => ({
+                                  ...prev,
+                                  secondHalfStartDate: e.target.value || undefined
+                                }))
+                              }
+                              className="w-full px-2 py-1.5 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Minutes Played % (Primary vs Secondary separately) */}
+                    <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          {isHe
+                            ? `דקות משחק רשמיות (ליגה + גביע המדינה, בנפרד לראשית/משנית — סף ${minorEval.isMinor ? '25% ב-30 משחקים אחרונים' : '20% ב-2 עונות קודמות'})`
+                            : `Official Minutes % (League + State Cup, Primary vs Secondary separately — ${minorEval.isMinor ? '25% last 30 games' : '20% last 2 seasons'})`}
+                        </span>
+                        <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-400 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(femaleRegData.clubLacksMinutesRecords)}
+                            onChange={e =>
+                              setFemaleRegData(prev => ({
+                                ...prev,
+                                clubLacksMinutesRecords: e.target.checked
+                              }))
+                            }
+                            className="accent-emerald-600 rounded"
+                          />
+                          <span>
+                            {isHe
+                              ? 'אין נתוני דקות בהתאחדות (השתמש ב-% הופעות)'
+                              : 'No IFA minutes records (use match %)'}
+                          </span>
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            {femaleRegData.clubLacksMinutesRecords
+                              ? isHe
+                                ? '% הופעות — קבוצה ראשית'
+                                : 'Primary Team App. %'
+                              : isHe
+                              ? '% דקות — קבוצה ראשית'
+                              : 'Primary Team Min %'}
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            placeholder="e.g. 65"
+                            value={
+                              femaleRegData.clubLacksMinutesRecords
+                                ? femaleRegData.primaryTeamAppearancesPct ?? ''
+                                : femaleRegData.primaryTeamMinutesPct ?? ''
+                            }
+                            onChange={e => {
+                              const v = e.target.value === '' ? undefined : Number(e.target.value);
+                              setFemaleRegData(prev =>
+                                prev.clubLacksMinutesRecords
+                                  ? { ...prev, primaryTeamAppearancesPct: v }
+                                  : { ...prev, primaryTeamMinutesPct: v }
+                              );
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            {femaleRegData.clubLacksMinutesRecords
+                              ? isHe
+                                ? '% הופעות — קבוצה משנית'
+                                : 'Secondary Team App. %'
+                              : isHe
+                              ? '% דקות — קבוצה משנית'
+                              : 'Secondary Team Min %'}
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            placeholder="0 / N/A"
+                            value={
+                              femaleRegData.clubLacksMinutesRecords
+                                ? femaleRegData.secondaryTeamAppearancesPct ?? ''
+                                : femaleRegData.secondaryTeamMinutesPct ?? ''
+                            }
+                            onChange={e => {
+                              const v = e.target.value === '' ? undefined : Number(e.target.value);
+                              setFemaleRegData(prev =>
+                                prev.clubLacksMinutesRecords
+                                  ? { ...prev, secondaryTeamAppearancesPct: v }
+                                  : { ...prev, secondaryTeamMinutesPct: v }
+                              );
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                          />
+                        </div>
+
+                        {minorEval.isMinor && (
+                          <>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                                {isHe ? 'חצי עונה א׳ % דקות (ראשית)' : 'Mid-Season Primary %'}
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                placeholder="<25% exception"
+                                value={femaleRegData.midSeasonPrimaryMinutesPct ?? ''}
+                                onChange={e =>
+                                  setFemaleRegData(prev => ({
+                                    ...prev,
+                                    midSeasonPrimaryMinutesPct:
+                                      e.target.value === '' ? undefined : Number(e.target.value)
+                                  }))
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                                {isHe ? 'חצי עונה א׳ % דקות (משנית)' : 'Mid-Season Secondary %'}
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                placeholder="<25% exception"
+                                value={femaleRegData.midSeasonSecondaryMinutesPct ?? ''}
+                                onChange={e =>
+                                  setFemaleRegData(prev => ({
+                                    ...prev,
+                                    midSeasonSecondaryMinutesPct:
+                                      e.target.value === '' ? undefined : Number(e.target.value)
+                                  }))
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                              />
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Loan History */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          {isHe
+                            ? 'היסטוריית השאלות למועדונים אחרים (מוחרגות מספירת העונות ומדמי השבחה)'
+                            : 'Loan History Away from Club (Excluded from seasons & compensation)'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFemaleRegData(prev => ({
+                              ...prev,
+                              loanPeriods: [
+                                ...(prev.loanPeriods || []),
+                                {
+                                  id: `flp-${Date.now()}`,
+                                  clubName: '',
+                                  startDate: '2024-07-01',
+                                  endDate: '2025-05-31'
+                                }
+                              ]
+                            }))
+                          }
+                          className="px-2 py-1 text-[11px] font-bold rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 flex items-center gap-1"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>{isHe ? 'הוסף השאלה' : 'Add Loan'}</span>
+                        </button>
+                      </div>
+
+                      <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(femaleRegData.isLoanClubOnly)}
+                          onChange={e =>
+                            setFemaleRegData(prev => ({
+                              ...prev,
+                              isLoanClubOnly: e.target.checked
+                            }))
+                          }
+                          className="accent-emerald-600 rounded"
+                        />
+                        <span>
+                          {isHe
+                            ? 'המועדון הנוכחי הוא מועדון השאלה בלבד (זכאי ל-0 ₪)'
+                            : 'Current club is a loan club only (entitled to 0 ₪)'}
+                        </span>
+                      </label>
+
+                      {loans.map(lp => (
+                        <div key={lp.id} className="grid grid-cols-12 gap-2 items-center">
+                          <input
+                            type="text"
+                            placeholder={isHe ? 'קבוצת השאלה' : 'Loan club'}
+                            value={lp.clubName || ''}
+                            onChange={e =>
+                              setFemaleRegData(prev => ({
+                                ...prev,
+                                loanPeriods: (prev.loanPeriods || []).map(x =>
+                                  x.id === lp.id ? { ...x, clubName: e.target.value } : x
+                                )
+                              }))
+                            }
+                            className="col-span-4 px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                          />
+                          <input
+                            type="date"
+                            value={lp.startDate}
+                            onChange={e =>
+                              setFemaleRegData(prev => ({
+                                ...prev,
+                                loanPeriods: (prev.loanPeriods || []).map(x =>
+                                  x.id === lp.id ? { ...x, startDate: e.target.value } : x
+                                )
+                              }))
+                            }
+                            className="col-span-3 px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                          />
+                          <input
+                            type="date"
+                            value={lp.endDate}
+                            onChange={e =>
+                              setFemaleRegData(prev => ({
+                                ...prev,
+                                loanPeriods: (prev.loanPeriods || []).map(x =>
+                                  x.id === lp.id ? { ...x, endDate: e.target.value } : x
+                                )
+                              }))
+                            }
+                            className="col-span-4 px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFemaleRegData(prev => ({
+                                ...prev,
+                                loanPeriods: (prev.loanPeriods || []).filter(x => x.id !== lp.id)
+                              }))
+                            }
+                            className="col-span-1 p-1 text-slate-400 hover:text-rose-600 justify-self-end"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Per-Season Training History (Age 12+, >5 months, Appearance %) */}
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          {isHe
+                            ? 'היסטוריית עונות אימון (מגיל 12+, מעל 5 חודשים, % הופעות)'
+                            : 'Per-Season Training History (Age 12+, >5m, Match Appearance %)'}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleAutoPopulateSeasons}
+                            disabled={!birthDate || !joinedCurrentClubDate}
+                            className="px-2 py-1 text-[11px] font-bold rounded border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 disabled:opacity-40 flex items-center gap-1"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>{isHe ? 'מלא עונות אוטומטית' : 'Auto-Populate Seasons'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFemaleRegData(prev => ({
+                                ...prev,
+                                seasonHistory: [
+                                  ...(prev.seasonHistory || []),
+                                  {
+                                    id: `fsh-${Date.now()}`,
+                                    seasonLabel: '2025/26',
+                                    ageBracket: '16-17',
+                                    overFiveMonths: true,
+                                    isLoanSeason: false,
+                                    participationTier: 'OVER_50'
+                                  }
+                                ]
+                              }))
+                            }
+                            className="px-2 py-1 text-[11px] font-bold rounded bg-emerald-700 hover:bg-emerald-800 text-white flex items-center gap-1"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>{isHe ? 'הוסף עונה' : 'Add Season'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {seasons.length === 0 ? (
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {isHe
+                            ? 'טרם הוזנו עונות מפורטות — באין פירוט, המחשבון מעריך עונות אוטומטית מתאריך ההצטרפות למועדון.'
+                            : 'No custom season rows saved yet — estimator derives seasons automatically from Joined Club date.'}
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {seasons.map(s => (
+                            <div
+                              key={s.id}
+                              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/70 grid grid-cols-12 gap-2 items-center"
+                            >
+                              <input
+                                type="text"
+                                value={s.seasonLabel}
+                                placeholder="2024/25"
+                                onChange={e =>
+                                  setFemaleRegData(prev => ({
+                                    ...prev,
+                                    seasonHistory: (prev.seasonHistory || []).map(x =>
+                                      x.id === s.id ? { ...x, seasonLabel: e.target.value } : x
+                                    )
+                                  }))
+                                }
+                                className="col-span-2 px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                              />
+                              <select
+                                value={s.ageBracket}
+                                onChange={e =>
+                                  setFemaleRegData(prev => ({
+                                    ...prev,
+                                    seasonHistory: (prev.seasonHistory || []).map(x =>
+                                      x.id === s.id
+                                        ? { ...x, ageBracket: e.target.value as FemaleAgeBracket }
+                                        : x
+                                    )
+                                  }))
+                                }
+                                className="col-span-3 px-1.5 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                              >
+                                {FEMALE_AGE_BRACKETS.map(b => (
+                                  <option key={b} value={b}>
+                                    {FEMALE_AGE_BRACKET_LABELS[b]}
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                value={s.participationTier}
+                                onChange={e =>
+                                  setFemaleRegData(prev => ({
+                                    ...prev,
+                                    seasonHistory: (prev.seasonHistory || []).map(x =>
+                                      x.id === s.id
+                                        ? {
+                                            ...x,
+                                            participationTier: e.target.value as FemaleParticipationTier,
+                                            primaryTeamAppearancePct: undefined,
+                                            secondaryTeamAppearancePct: undefined
+                                          }
+                                        : x
+                                    )
+                                  }))
+                                }
+                                className="col-span-3 px-1.5 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                              >
+                                <option value="UNDER_20">{FEMALE_PARTICIPATION_LABELS.UNDER_20}</option>
+                                <option value="BETWEEN_20_50">{FEMALE_PARTICIPATION_LABELS.BETWEEN_20_50}</option>
+                                <option value="OVER_50">{FEMALE_PARTICIPATION_LABELS.OVER_50}</option>
+                              </select>
+                              <label className="col-span-2 flex items-center gap-1 text-[10px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={s.overFiveMonths}
+                                  onChange={e =>
+                                    setFemaleRegData(prev => ({
+                                      ...prev,
+                                      seasonHistory: (prev.seasonHistory || []).map(x =>
+                                        x.id === s.id ? { ...x, overFiveMonths: e.target.checked } : x
+                                      )
+                                    }))
+                                  }
+                                  className="accent-emerald-600"
+                                />
+                                <span>{isHe ? '>5 חו׳' : '>5m'}</span>
+                              </label>
+                              <label className="col-span-1 flex items-center gap-1 text-[10px] text-slate-500 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(s.isLoanSeason)}
+                                  onChange={e =>
+                                    setFemaleRegData(prev => ({
+                                      ...prev,
+                                      seasonHistory: (prev.seasonHistory || []).map(x =>
+                                        x.id === s.id ? { ...x, isLoanSeason: e.target.checked } : x
+                                      )
+                                    }))
+                                  }
+                                  className="accent-amber-600"
+                                />
+                                <span>{isHe ? 'השא׳' : 'Loan'}</span>
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFemaleRegData(prev => ({
+                                    ...prev,
+                                    seasonHistory: (prev.seasonHistory || []).filter(x => x.id !== s.id)
+                                  }))
+                                }
+                                className="col-span-1 p-1 text-slate-400 hover:text-rose-600 justify-self-end"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Academy, National Team & Destination League Tier */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-emerald-200/70 dark:border-emerald-900/50">
+                      <div className="space-y-2">
+                        <label className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(femaleRegData.isAcademySquad)}
+                            onChange={e =>
+                              setFemaleRegData(prev => ({
+                                ...prev,
+                                isAcademySquad: e.target.checked
+                              }))
+                            }
+                            className="w-4 h-4 accent-emerald-600 rounded"
+                          />
+                          <GraduationCap className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>
+                            {isHe
+                              ? 'סגל האקדמיה לכדורגל של ההתאחדות (+10,000 ₪)'
+                              : 'IFA Academy Squad Member (+10,000 ₪)'}
+                          </span>
+                        </label>
+
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                            {isHe ? 'ליגת קבוצת יעד (רלוונטי מעל גיל 24)' : 'Destination Club Tier (Age >24)'}
+                          </label>
+                          <select
+                            value={femaleRegData.destinationLeagueTier || 'TOP'}
+                            onChange={e =>
+                              setFemaleRegData(prev => ({
+                                ...prev,
+                                destinationLeagueTier: e.target.value as WomenLeagueTier
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                          >
+                            <option value="TOP">{WOMEN_LEAGUE_LABELS.TOP}</option>
+                            <option value="SECOND">{WOMEN_LEAGUE_LABELS.SECOND}</option>
+                            <option value="THIRD_FOURTH">{WOMEN_LEAGUE_LABELS.THIRD_FOURTH}</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                          <Award className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>
+                            {isHe
+                              ? `הופעות נבחרת (${ntEval.bonusPct > 0 ? `+${ntEval.bonusPct}%` : '0%'})`
+                              : `National Team Matches (${ntEval.bonusPct > 0 ? `+${ntEval.bonusPct}%` : '0%'})`}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className="block text-[10px] text-slate-500 mb-0.5">
+                              {isHe ? 'בוגרת (2 שנ׳)' : 'Senior (2yr)'}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={femaleRegData.seniorNtMatchesLast2Yrs ?? 0}
+                              onChange={e =>
+                                setFemaleRegData(prev => ({
+                                  ...prev,
+                                  seniorNtMatchesLast2Yrs: Number(e.target.value) || 0
+                                }))
+                              }
+                              className="w-full px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-slate-500 mb-0.5">
+                              {isHe ? 'בוגרת (קריירה)' : 'Senior (Career)'}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={femaleRegData.seniorNtMatchesCareer ?? 0}
+                              onChange={e =>
+                                setFemaleRegData(prev => ({
+                                  ...prev,
+                                  seniorNtMatchesCareer: Number(e.target.value) || 0
+                                }))
+                              }
+                              className="w-full px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-slate-500 mb-0.5">
+                              {isHe ? 'צעירה (2 שנ׳)' : 'Youth (2yr)'}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={femaleRegData.youthNtMatchesLast2Yrs ?? 0}
+                              onChange={e =>
+                                setFemaleRegData(prev => ({
+                                  ...prev,
+                                  youthNtMatchesLast2Yrs: Number(e.target.value) || 0
+                                }))
+                              }
+                              className="w-full px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Photo & Media */}
           <div className="space-y-3">

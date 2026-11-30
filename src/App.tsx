@@ -2285,7 +2285,13 @@ export default function App() {
         )}
 
         {/* Training Compensation Calculator Tab */}
-        {activeTab === 'compensation' && permissions.canViewPlayers && <TrainingCompensationView />}
+        {activeTab === 'compensation' && permissions.canViewPlayers && (
+          <TrainingCompensationView
+            femalePlayers={players}
+            defaultTransferDate={nextTransferWindowDate}
+            language={language}
+          />
+        )}
 
         {/* Agent Settings Tab (Owner Only) */}
         {activeTab === 'agent-settings' && permissions.isOwner && (

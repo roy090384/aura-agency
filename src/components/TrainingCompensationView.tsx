@@ -15,7 +15,10 @@ import {
   GraduationCap,
   ChevronDown,
   ChevronUp,
-  Info
+  Info,
+  Users,
+  Shield,
+  Sparkles
 } from 'lucide-react';
 import {
   IfaClub,
@@ -27,6 +30,7 @@ import {
   getCategoryLabelHe,
   getCategoryBadgeClasses
 } from '../data/ifaClubs';
+import { Player, Language } from '../types/player';
 import {
   MALE_TRAINING_AGES,
   MALE_ANNUAL_TARIFFS,
@@ -37,20 +41,28 @@ import {
   FemaleTrainingSeason,
   FemaleAgeBracket,
   FemaleParticipationTier,
-  FemaleNationalTeamTier,
+  FemaleTransferTrigger,
+  FemaleLoanPeriod,
   WomenLeagueTier,
+  FEMALE_AGE_BRACKETS,
+  FEMALE_AGE_BRACKET_LABELS,
   WOMEN_LEAGUE_LABELS,
   FEMALE_PARTICIPATION_LABELS,
-  FEMALE_NATIONAL_TEAM_OPTIONS,
+  FEMALE_TRANSFER_TRIGGER_OPTIONS,
   FEMALE_SEASON_TARIFFS,
   calculateMaleTrainingCompensation,
   calculateFemaleTrainingCompensation,
+  deriveFemaleSeasonsFromClubDates,
+  deriveParticipationTierFromPercentages,
+  getAdjustedRegistrationOffSeason,
+  evaluateFemaleNationalTeamBonus,
   buildMaleSummaryText,
   buildFemaleSummaryText,
   formatIls
 } from '../utils/trainingCompensation';
 import { ClubSearchSelect } from './ClubSearchSelect';
 import { ClubDatabaseModal } from './ClubDatabaseModal';
+import { FemaleMinorEligibilityCard } from './FemaleMinorEligibilityCard';
 
 const CPI_STORAGE_KEY = 'aura_female_cpi_pct_v1';
 
@@ -86,48 +98,81 @@ const createDefaultMaleInput = (clubs: IfaClub[]): MaleCalculationInput => {
   };
 };
 
-const createDefaultFemaleInput = (savedCpi: number): FemaleCalculationInput => ({
+const createDefaultFemaleInput = (
+  savedCpi: number,
+  defaultTransferDate?: string
+): FemaleCalculationInput => ({
   ageInputMode: 'dob',
-  birthDate: '2006-05-10',
-  transferDate: getTodayIso(),
-  exactAgeAtTransfer: 20,
+  birthDate: '2009-04-15',
+  transferDate: defaultTransferDate || getTodayIso(),
+  exactAgeAtTransfer: 17,
+  joinedCurrentClubDate: '2023-08-01',
+  loanPeriods: [],
+  isLoanClubOnly: false,
+  transferTrigger: 'UNILATERAL_NOTICE',
+  hasTrainingAgreement: false,
+  trainingAgreementStartDate: '',
+  trainingAgreementExpiryDate: '',
+  noticeSubmittedDate: getTodayIso(),
+  secondHalfStartDate: `${new Date().getUTCFullYear()}-01-15`,
   receivingLeagueTier: 'TOP',
   twoConsecutiveSeasons: true,
-  minimumMinutesMet: true,
-  isFinishingWrittenContract: true,
-  article22eAge24FirstTransfer: false,
+  clubLacksMinutesRecords: false,
+  primaryTeamMinutesPct: 60,
+  secondaryTeamMinutesPct: undefined,
+  primaryTeamAppearancesPct: 70,
+  secondaryTeamAppearancesPct: undefined,
+  midSeasonPrimaryMinutesPct: 60,
+  midSeasonSecondaryMinutesPct: undefined,
   seasons: [
     {
       id: 'fs-1',
       seasonLabel: '2023/24',
-      ageBracket: '15-17',
+      ageBracket: '13-15',
       overFiveMonths: true,
+      isLoanSeason: false,
       participationTier: 'OVER_50'
     },
     {
       id: 'fs-2',
       seasonLabel: '2024/25',
-      ageBracket: '18-28',
+      ageBracket: '13-15',
       overFiveMonths: true,
+      isLoanSeason: false,
       participationTier: 'OVER_50'
     },
     {
       id: 'fs-3',
       seasonLabel: '2025/26',
-      ageBracket: '18-28',
+      ageBracket: '16-17',
       overFiveMonths: true,
+      isLoanSeason: false,
       participationTier: 'BETWEEN_20_50'
     }
   ],
   isAcademySquad: false,
+  seniorNtMatchesLast2Yrs: 0,
+  seniorNtMatchesCareer: 0,
+  youthNtMatchesLast2Yrs: 0,
   nationalTeamTier: 'NONE',
   cpiAdjustmentPct: savedCpi
 });
 
-export const TrainingCompensationView: React.FC = () => {
+interface TrainingCompensationViewProps {
+  femalePlayers?: Player[];
+  defaultTransferDate?: string;
+  language?: Language;
+}
+
+export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> = ({
+  femalePlayers = [],
+  defaultTransferDate,
+  language = 'he'
+}) => {
   const [track, setTrack] = useState<'male' | 'female'>('female');
   const [clubs, setClubs] = useState<IfaClub[]>(() => loadIfaClubs());
   const [isClubModalOpen, setIsClubModalOpen] = useState(false);
+  const [selectedFemalePlayerId, setSelectedFemalePlayerId] = useState<string>('');
 
   // Manual overrides for clubs (null = automatic lookup)
   const [transferringCatOverride, setTransferringCatOverride] = useState<ClubCategory | null>(null);
@@ -149,7 +194,7 @@ export const TrainingCompensationView: React.FC = () => {
     }
   });
   const [femaleInput, setFemaleInput] = useState<FemaleCalculationInput>(() =>
-    createDefaultFemaleInput(savedCpiPct)
+    createDefaultFemaleInput(savedCpiPct, defaultTransferDate)
   );
 
   const [showAdminCpiPanel, setShowAdminCpiPanel] = useState(false);
@@ -196,7 +241,8 @@ export const TrainingCompensationView: React.FC = () => {
       setReceivingCatOverride(null);
       setMaleInput(createDefaultMaleInput(clubs));
     } else {
-      setFemaleInput(createDefaultFemaleInput(savedCpiPct));
+      setSelectedFemalePlayerId('');
+      setFemaleInput(createDefaultFemaleInput(savedCpiPct, defaultTransferDate));
     }
   };
 
@@ -267,7 +313,124 @@ export const TrainingCompensationView: React.FC = () => {
     }));
   };
 
-  // Female season handlers
+  // Female season, loan & roster-load handlers
+  const handleLoadFemalePlayer = (playerId: string) => {
+    setSelectedFemalePlayerId(playerId);
+    const p = femalePlayers.find(item => item.id === playerId);
+    if (!p) return;
+
+    const reg = p.femaleRegData;
+    const tDate = defaultTransferDate || femaleInput.transferDate || getTodayIso();
+    const loans = reg?.loanPeriods || [];
+    const derived = p.joinedCurrentClubDate
+      ? deriveFemaleSeasonsFromClubDates({
+          birthDate: p.birthDate,
+          joinedCurrentClubDate: p.joinedCurrentClubDate,
+          targetDate: tDate,
+          loanPeriods: loans
+        })
+      : { seasons: [], consecutiveNonLoanSeasons: 0 };
+
+    const seasonsToUse =
+      reg?.seasonHistory && reg.seasonHistory.length > 0
+        ? reg.seasonHistory
+        : derived.seasons.length > 0
+        ? derived.seasons
+        : femaleInput.seasons;
+
+    const nonLoanCount =
+      reg?.seasonHistory && reg.seasonHistory.length > 0
+        ? reg.seasonHistory.filter(s => !s.isLoanSeason).length
+        : derived.consecutiveNonLoanSeasons;
+
+    const hasMinutes =
+      reg?.primaryTeamMinutesPct !== undefined || reg?.secondaryTeamMinutesPct !== undefined;
+    const hasApps =
+      reg?.primaryTeamAppearancesPct !== undefined || reg?.secondaryTeamAppearancesPct !== undefined;
+
+    setFemaleInput(prev => ({
+      ...prev,
+      ageInputMode: p.birthDate ? 'dob' : 'exact_age',
+      birthDate: p.birthDate || prev.birthDate,
+      exactAgeAtTransfer: p.age,
+      transferDate: tDate,
+      joinedCurrentClubDate: p.joinedCurrentClubDate || '',
+      loanPeriods: loans,
+      isLoanClubOnly: Boolean(reg?.isLoanClubOnly),
+      transferTrigger:
+        reg?.transferTrigger ||
+        (reg?.hasTrainingAgreement ? 'END_OF_TRAINING_AGREEMENT' : 'UNILATERAL_NOTICE'),
+      hasTrainingAgreement: Boolean(reg?.hasTrainingAgreement),
+      trainingAgreementStartDate: reg?.trainingAgreementStartDate || '',
+      trainingAgreementExpiryDate: reg?.trainingAgreementExpiryDate || '',
+      noticeSubmittedDate: reg?.noticeSubmittedDate || prev.noticeSubmittedDate,
+      secondHalfStartDate: reg?.secondHalfStartDate || prev.secondHalfStartDate,
+      receivingLeagueTier: reg?.destinationLeagueTier || 'TOP',
+      twoConsecutiveSeasons: p.joinedCurrentClubDate || (reg?.seasonHistory?.length ?? 0) > 0 ? nonLoanCount >= 2 : prev.twoConsecutiveSeasons,
+      clubLacksMinutesRecords: Boolean(reg?.clubLacksMinutesRecords),
+      primaryTeamMinutesPct: hasMinutes ? (reg?.primaryTeamMinutesPct ?? 0) : 60,
+      secondaryTeamMinutesPct: hasMinutes ? reg?.secondaryTeamMinutesPct : undefined,
+      primaryTeamAppearancesPct: hasApps ? (reg?.primaryTeamAppearancesPct ?? 0) : 70,
+      secondaryTeamAppearancesPct: hasApps ? reg?.secondaryTeamAppearancesPct : undefined,
+      midSeasonPrimaryMinutesPct: reg?.midSeasonPrimaryMinutesPct ?? 60,
+      midSeasonSecondaryMinutesPct: reg?.midSeasonSecondaryMinutesPct,
+      seasons: seasonsToUse,
+      isAcademySquad: Boolean(reg?.isAcademySquad),
+      seniorNtMatchesLast2Yrs: reg?.seniorNtMatchesLast2Yrs ?? 0,
+      seniorNtMatchesCareer: reg?.seniorNtMatchesCareer ?? 0,
+      youthNtMatchesLast2Yrs: reg?.youthNtMatchesLast2Yrs ?? 0,
+      nationalTeamTier: 'NONE'
+    }));
+  };
+
+  const handleAutoDeriveFemaleSeasons = () => {
+    if (!femaleInput.birthDate || !femaleInput.joinedCurrentClubDate) return;
+    const derived = deriveFemaleSeasonsFromClubDates({
+      birthDate: femaleInput.birthDate,
+      joinedCurrentClubDate: femaleInput.joinedCurrentClubDate,
+      targetDate: femaleInput.transferDate,
+      loanPeriods: femaleInput.loanPeriods
+    });
+    if (derived.seasons.length > 0) {
+      setFemaleInput(prev => ({
+        ...prev,
+        seasons: derived.seasons,
+        twoConsecutiveSeasons: derived.consecutiveNonLoanSeasons >= 2
+      }));
+    }
+  };
+
+  const handleAddFemaleLoan = () => {
+    const newLoan: FemaleLoanPeriod = {
+      id: `flp-${Date.now()}`,
+      clubName: '',
+      startDate: '2024-07-01',
+      endDate: '2025-05-31'
+    };
+    setFemaleInput(prev => ({
+      ...prev,
+      loanPeriods: [...prev.loanPeriods, newLoan]
+    }));
+  };
+
+  const handleUpdateFemaleLoan = (
+    id: string,
+    field: 'clubName' | 'startDate' | 'endDate',
+    val: string
+  ) => {
+    setFemaleInput(prev => ({
+      ...prev,
+      loanPeriods: prev.loanPeriods.map(lp => (lp.id === id ? { ...lp, [field]: val } : lp))
+    }));
+  };
+
+  const handleRemoveFemaleLoan = (id: string) => {
+    setFemaleInput(prev => ({
+      ...prev,
+      loanPeriods: prev.loanPeriods.filter(lp => lp.id !== id)
+    }));
+  };
+
   const handleAddFemaleSeason = () => {
     const lastSeason = femaleInput.seasons[femaleInput.seasons.length - 1];
     let nextLabel = '2025/26';
@@ -280,8 +443,9 @@ export const TrainingCompensationView: React.FC = () => {
     const newSeason: FemaleTrainingSeason = {
       id: `fs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       seasonLabel: nextLabel,
-      ageBracket: lastSeason?.ageBracket || '18-28',
+      ageBracket: lastSeason?.ageBracket || '16-17',
       overFiveMonths: true,
+      isLoanSeason: false,
       participationTier: 'OVER_50'
     };
 
@@ -402,11 +566,11 @@ export const TrainingCompensationView: React.FC = () => {
               <div className="text-xs sm:text-sm font-extrabold flex items-center gap-2">
                 <span>חישוב לבנות</span>
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
-                  כדורגל נשים
+                  כדורגל נשים · ספטמבר 2026
                 </span>
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                תקנון מעמד והעברות שחקניות כדורגל (סעיפים 22–23, 30–31 ותוספת ראשונה)
+                תקנון מעמד והעברות של שחקניות כדורגל (סעיפים 12–13, פרק 4 ותוספת ראשונה)
               </div>
             </div>
             <div
@@ -964,15 +1128,46 @@ export const TrainingCompensationView: React.FC = () => {
               </section>
             </>
           ) : (
-            /* ================= TRACK 2: FEMALE INPUTS ================= */
+            /* ================= TRACK 2: FEMALE INPUTS (SEPT 2026 REGULATIONS) ================= */
             <>
-              {/* Card 1: Age, League Tier & Articles 22-23 Eligibility */}
+              {/* Quick-Load from Female Roster */}
+              {femalePlayers.length > 0 && (
+                <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Users className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        טעינת נתונים משחקנית בסגל הנשים
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        טוען תאריך לידה, תאריך הצטרפות, השאלות, דקות, הסכם הכשרה, נבחרת ועונות אימון
+                      </div>
+                    </div>
+                  </div>
+                  <select
+                    value={selectedFemalePlayerId}
+                    onChange={e => handleLoadFemalePlayer(e.target.value)}
+                    className="sm:w-64 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                  >
+                    <option value="">בחרי שחקנית מהסגל (אופציונלי)...</option>
+                    {femalePlayers.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} — {p.clubName} ({p.age})
+                      </option>
+                    ))}
+                  </select>
+                </section>
+              )}
+
+              {/* Card 1: Age (Minor <17 / Adult 17+), Training Agreement, Timing & Playing Time Exemptions */}
               <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
-                  <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <div className="flex items-center gap-2">
                     <Calendar className="w-4 h-4 text-emerald-600" />
-                    <span>1. גיל השחקנית, ליגת הקבוצה הקולטת ותנאי סף (סעיפים 22–23)</span>
-                  </h2>
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                      1. פרופיל גיל, תזמון העברה, הסכם הכשרה ותנאי פטור (סעיפים 12–13, פרק 4)
+                    </h2>
+                  </div>
 
                   <div className="flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold">
                     <button
@@ -1004,6 +1199,7 @@ export const TrainingCompensationView: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Row A: Birth date / Age, Target Transfer Date, Destination League Tier */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {femaleInput.ageInputMode === 'dob' ? (
                     <div>
@@ -1042,7 +1238,7 @@ export const TrainingCompensationView: React.FC = () => {
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                      תאריך העברה
+                      תאריך יעד להעברה
                     </label>
                     <input
                       type="date"
@@ -1056,7 +1252,7 @@ export const TrainingCompensationView: React.FC = () => {
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                      ליגת הקבוצה הקולטת
+                      ליגת הקבוצה הקולטת (מעל גיל 24)
                     </label>
                     <select
                       value={femaleInput.receivingLeagueTier}
@@ -1075,95 +1271,420 @@ export const TrainingCompensationView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Articles 22 & 23 Eligibility Checkboxes */}
-                <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    בדיקת תנאי זכאות (סעיפים 22 ו-23):
+                {/* Auto-detected Minor vs Adult strip */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-xs">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      סיווג אוטומטי במועד ההעברה:{' '}
+                      {femaleResult.isMinor ? 'שחקנית קטינה (מתחת לגיל 17)' : 'שחקנית בוגרת (גיל 17 ומעלה)'}
+                    </span>
+                  </div>
+                  <span className="font-mono-tabular text-slate-600 dark:text-slate-400">
+                    גיל מחושב: {femaleResult.ageAtTransfer ?? 'לא ידוע'} · סף דקות מינימלי:{' '}
+                    <strong>{femaleResult.requiredPlayingTimePct}%</strong>
+                  </span>
+                </div>
+
+                {/* Row B: Transfer Trigger & Timing (Notice Date, 2nd Half Start, Auto Sunday-Adjusted Off-Season) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                      עילת ההעברה (תנאי סף פרק 4)
+                    </label>
+                    <select
+                      value={femaleInput.transferTrigger}
+                      onChange={e =>
+                        setFemaleInput(prev => ({
+                          ...prev,
+                          transferTrigger: e.target.value as FemaleTransferTrigger
+                        }))
+                      }
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    >
+                      {FEMALE_TRANSFER_TRIGGER_OPTIONS.map(opt => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.labelHe}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
-                  <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                      תאריך הגשת הודעת עזיבה בדוא"ל
+                    </label>
+                    <input
+                      type="date"
+                      value={femaleInput.noticeSubmittedDate || ''}
+                      onChange={e =>
+                        setFemaleInput(prev => ({ ...prev, noticeSubmittedDate: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-xs sm:text-sm font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                      תחילת המחצית השנייה של העונה
+                    </label>
+                    <input
+                      type="date"
+                      value={femaleInput.secondHalfStartDate || ''}
+                      onChange={e =>
+                        setFemaleInput(prev => ({ ...prev, secondHalfStartDate: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-xs sm:text-sm font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Sunday-adjusted Off-Season Info Strip */}
+                {(() => {
+                  const off = femaleResult.minorEligibility.offSeasonWindow;
+                  return (
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <span>
+                        פגרת הרישום ({off.year}):{' '}
+                        <strong className="font-mono-tabular text-slate-900 dark:text-white">
+                          {off.startIso} – {off.endIso}
+                        </strong>{' '}
+                        (1 ביוני – 15 ביולי, נדחה אוטומטית ליום א׳ אם חל בשישי/שבת)
+                      </span>
+                    </div>
+                  );
+                })()}
+
+                {/* Row C: Training Agreement Status (הסכם הכשרה) */}
+                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-3">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={femaleInput.twoConsecutiveSeasons}
+                      checked={femaleInput.hasTrainingAgreement}
                       onChange={e =>
                         setFemaleInput(prev => ({
                           ...prev,
-                          twoConsecutiveSeasons: e.target.checked
+                          hasTrainingAgreement: e.target.checked
                         }))
                       }
                       className="mt-0.5 w-4 h-4 accent-emerald-600 rounded shrink-0"
                     />
-                    <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                      <strong>סעיף 23(ג):</strong> השחקנית הייתה רשומה בקבוצה המעבירה לפחות{' '}
-                      <strong>שתי עונות משחק רצופות</strong>.
-                    </span>
+                    <div className="text-xs text-slate-800 dark:text-slate-200">
+                      <strong>קיים הסכם הכשרה בתוקף (הסכם הכשרה)</strong>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        כאשר קיים הסכם הכשרה, הודעות עזיבה חד-צדדיות (סעיפים 12–13) אינן חלות. תוקף מירבי מתחת לגיל 18: 3 שנים.
+                      </div>
+                    </div>
                   </label>
 
-                  <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors">
-                    <input
-                      type="checkbox"
-                      checked={femaleInput.minimumMinutesMet}
-                      onChange={e =>
-                        setFemaleInput(prev => ({
-                          ...prev,
-                          minimumMinutesMet: e.target.checked
-                        }))
-                      }
-                      className="mt-0.5 w-4 h-4 accent-emerald-600 rounded shrink-0"
-                    />
-                    <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                      <strong>סעיפים 23(ד)-(ה):</strong> השחקנית עמדה בדרישת דקות המשחק המינימלית (
-                      {femaleResult.ageAtTransfer !== null && femaleResult.ageAtTransfer < 17
-                        ? 'מתחת לגיל 17: לפחות 25% מהדקות ב-30 המשחקים הרשמיים האחרונים'
-                        : 'גיל 17 ומעלה: לפחות 20% מהדקות בשתי העונות הרצופות שקדמו להעברה'}
-                      ).
-                    </span>
-                  </label>
-
-                  {femaleResult.ageAtTransfer !== null && femaleResult.ageAtTransfer >= 17 && (
-                    <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-2.5">
-                      <label className="flex items-start gap-2.5 cursor-pointer">
+                  {femaleInput.hasTrainingAgreement && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          תאריך תחילת הסכם הכשרה
+                        </label>
                         <input
-                          type="checkbox"
-                          checked={femaleInput.isFinishingWrittenContract}
+                          type="date"
+                          value={femaleInput.trainingAgreementStartDate || ''}
                           onChange={e =>
                             setFemaleInput(prev => ({
                               ...prev,
-                              isFinishingWrittenContract: e.target.checked
+                              trainingAgreementStartDate: e.target.value
                             }))
                           }
-                          className="mt-0.5 w-4 h-4 accent-emerald-600 rounded shrink-0"
+                          className="w-full px-2.5 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                         />
-                        <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                          השחקנית מסיימת חוזה כתוב בקבוצה המעבירה (או אינה כפופה לחריג סעיף 22(ה)).
-                        </span>
-                      </label>
-
-                      {!femaleInput.isFinishingWrittenContract && (
-                        <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={femaleInput.article22eAge24FirstTransfer}
-                            onChange={e =>
-                              setFemaleInput(prev => ({
-                                ...prev,
-                                article22eAge24FirstTransfer: e.target.checked
-                              }))
-                            }
-                            className="mt-0.5 w-4 h-4 accent-amber-600 rounded shrink-0"
-                          />
-                          <span className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-                            <strong>סעיף 22(ה):</strong> השחקנית בת <strong>24 לפחות</strong> ועוברת{' '}
-                            <strong>לראשונה</strong> מהמועדון שבו שיחקה במרבית שנותיה (נדרש לזכאות ללא סיום חוזה כתוב).
-                          </span>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          תאריך סיום הסכם הכשרה
                         </label>
-                      )}
+                        <input
+                          type="date"
+                          value={femaleInput.trainingAgreementExpiryDate || ''}
+                          onChange={e =>
+                            setFemaleInput(prev => ({
+                              ...prev,
+                              trainingAgreementExpiryDate: e.target.value
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {femaleResult.minorEligibility.trainingAgreementOver3YearsWarning && (
+                    <div className="p-2.5 rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 text-xs flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>
+                        <strong>התראת תקנון:</strong> אורך ההסכם חורג מ-3 שנים — התקנון מגביל הסכם הכשרה לשחקנית מתחת לגיל 18 ל-3 שנים לכל היותר.
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Row D: Joined Club Date, Loan Periods & Tenure Check */}
+                <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      ותק במועדון המעביר, השאלות ורציפות עונות (סעיף 23(ג)):
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAutoDeriveFemaleSeasons}
+                      disabled={!femaleInput.birthDate || !femaleInput.joinedCurrentClubDate}
+                      className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 disabled:opacity-40"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>חשב רציפות ועונות מתאריך הצטרפות</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        תאריך הצטרפות למועדון המעביר
+                      </label>
+                      <input
+                        type="date"
+                        value={femaleInput.joinedCurrentClubDate || ''}
+                        onChange={e =>
+                          setFemaleInput(prev => ({
+                            ...prev,
+                            joinedCurrentClubDate: e.target.value
+                          }))
+                        }
+                        className="w-full px-3 py-2 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={femaleInput.twoConsecutiveSeasons}
+                        onChange={e =>
+                          setFemaleInput(prev => ({
+                            ...prev,
+                            twoConsecutiveSeasons: e.target.checked
+                          }))
+                        }
+                        className="w-4 h-4 accent-emerald-600 rounded shrink-0"
+                      />
+                      <span className="text-xs text-slate-700 dark:text-slate-300">
+                        רשומה לפחות <strong>2 עונות משחק רצופות</strong> (ללא עונות השאלה)
+                      </span>
+                    </label>
+                  </div>
+
+                  <label className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={femaleInput.isLoanClubOnly}
+                      onChange={e =>
+                        setFemaleInput(prev => ({
+                          ...prev,
+                          isLoanClubOnly: e.target.checked
+                        }))
+                      }
+                      className="w-4 h-4 accent-amber-600 rounded shrink-0"
+                    />
+                    <span className="text-xs text-slate-700 dark:text-slate-300">
+                      הקבוצה המעבירה היא <strong>מועדון השאלה בלבד</strong> (פטור מלא — 0 ₪)
+                    </span>
+                  </label>
+
+                  {/* Loan History List */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        תקופות השאלה למועדונים אחרים (מנוכות מרצף העונות ואינן מזכות בפיצוי):
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleAddFemaleLoan}
+                        className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>הוסף השאלה</span>
+                      </button>
+                    </div>
+                    {femaleInput.loanPeriods.map(lp => (
+                      <div key={lp.id} className="grid grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          placeholder="שם מועדון ההשאלה"
+                          value={lp.clubName || ''}
+                          onChange={e => handleUpdateFemaleLoan(lp.id, 'clubName', e.target.value)}
+                          className="col-span-4 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                        <input
+                          type="date"
+                          value={lp.startDate}
+                          onChange={e => handleUpdateFemaleLoan(lp.id, 'startDate', e.target.value)}
+                          className="col-span-3 px-2 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                        <input
+                          type="date"
+                          value={lp.endDate}
+                          onChange={e => handleUpdateFemaleLoan(lp.id, 'endDate', e.target.value)}
+                          className="col-span-4 px-2 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFemaleLoan(lp.id)}
+                          className="col-span-1 p-1.5 text-slate-400 hover:text-rose-600 justify-self-end"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Row E: Playing Time % (Primary vs Secondary SEPARATELY, NEVER combined) */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        אחוז דקות משחק רשמיות (ליגה + גביע המדינה בלבד — בנפרד לכל קבוצה, ללא חיבור)
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {femaleResult.isMinor
+                          ? 'לפטור מדמי השבחה (סעיף 23ד): נבדקים 30 המשחקים הרשמיים האחרונים (סף 25%). לזכאות אמצע עונה (סעיף 13ג): מפתיחת העונה עד המחצית השנייה.'
+                          : 'לפטור לשחקנית בוגרת (17+): נבדקות שתי העונות הרצופות שקדמו להעברה (סף 20%). לא כולל תוספת זמן והיעדרות מהרחקה/פציעה/מחלה.'}
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={femaleInput.clubLacksMinutesRecords}
+                        onChange={e =>
+                          setFemaleInput(prev => ({
+                            ...prev,
+                            clubLacksMinutesRecords: e.target.checked
+                          }))
+                        }
+                        className="accent-emerald-600 rounded"
+                      />
+                      <span>אין נתוני דקות בהתאחדות (השתמש ב-% השתתפות במשחקים)</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        {femaleInput.clubLacksMinutesRecords
+                          ? '% משחקים רשמיים — קבוצה ראשית (30 אחרונים / 2 עונות)'
+                          : '% דקות משחק — קבוצה ראשית (30 אחרונים / 2 עונות)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={
+                          femaleInput.clubLacksMinutesRecords
+                            ? femaleInput.primaryTeamAppearancesPct ?? 0
+                            : femaleInput.primaryTeamMinutesPct
+                        }
+                        onChange={e => {
+                          const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                          setFemaleInput(prev =>
+                            prev.clubLacksMinutesRecords
+                              ? { ...prev, primaryTeamAppearancesPct: val }
+                              : { ...prev, primaryTeamMinutesPct: val }
+                          );
+                        }}
+                        className="w-full px-3 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        {femaleInput.clubLacksMinutesRecords
+                          ? '% משחקים רשמיים — קבוצה משנית (אופציונלי, ללא חיבור)'
+                          : '% דקות משחק — קבוצה משנית (אופציונלי, ללא חיבור)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        placeholder="לא רשומה / 0%"
+                        value={
+                          femaleInput.clubLacksMinutesRecords
+                            ? femaleInput.secondaryTeamAppearancesPct ?? ''
+                            : femaleInput.secondaryTeamMinutesPct ?? ''
+                        }
+                        onChange={e => {
+                          const val =
+                            e.target.value === ''
+                              ? undefined
+                              : Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                          setFemaleInput(prev =>
+                            prev.clubLacksMinutesRecords
+                              ? { ...prev, secondaryTeamAppearancesPct: val }
+                              : { ...prev, secondaryTeamMinutesPct: val }
+                          );
+                        }}
+                        className="w-full px-3 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Mid-Season Minutes Inputs for Minor 15-17 Transfer Eligibility (Section 13c) */}
+                  {femaleResult.isMinor && (
+                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/60 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          חצי עונה א׳ (לבדיקת חריג אמצע עונה סעיף 13ג) — קבוצה ראשית (%)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          placeholder="0-100"
+                          value={femaleInput.midSeasonPrimaryMinutesPct ?? ''}
+                          onChange={e =>
+                            setFemaleInput(prev => ({
+                              ...prev,
+                              midSeasonPrimaryMinutesPct:
+                                e.target.value === ''
+                                  ? undefined
+                                  : Math.max(0, Math.min(100, Number(e.target.value) || 0))
+                            }))
+                          }
+                          className="w-full px-3 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                          חצי עונה א׳ — קבוצה משנית (%, ללא חיבור)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          placeholder="לא רשומה / 0%"
+                          value={femaleInput.midSeasonSecondaryMinutesPct ?? ''}
+                          onChange={e =>
+                            setFemaleInput(prev => ({
+                              ...prev,
+                              midSeasonSecondaryMinutesPct:
+                                e.target.value === ''
+                                  ? undefined
+                                  : Math.max(0, Math.min(100, Number(e.target.value) || 0))
+                            }))
+                          }
+                          className="w-full px-3 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
               </section>
 
-              {/* Card 2: Training Seasons Breakdown */}
+              {/* Card 2: Per-Season Training History (from Season turning 12, >5m, non-loan) */}
               <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
                   <div>
@@ -1171,7 +1692,7 @@ export const TrainingCompensationView: React.FC = () => {
                       2. פירוט עונות אימון במועדון המעביר (החל מהעונה שבה מלאו לה 12)
                     </h2>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      רק עונה שבה שיחקה מעל 5 חודשים נחשבת עונה מלאה (סעיף 30). ההשתתפות נקבעת לפי ליגה + גביע המדינה (הגבוה בין קבוצה ראשית או משנית).
+                      נחשבות עונות של מעל 5 חודשים (לא כולל עונות השאלה). % ההשתתפות במשחקים (ליגה + גביע המדינה, לא גביע אתנה/ידידות) נקבע לפי הגבוה בין ראשית או משנית (ללא חיבור).
                     </p>
                   </div>
 
@@ -1185,112 +1706,190 @@ export const TrainingCompensationView: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="space-y-2.5">
-                  {femaleInput.seasons.map((season, idx) => (
-                    <div
-                      key={season.id}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
-                    >
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                          עונה #{idx + 1}
-                        </label>
-                        <input
-                          type="text"
-                          value={season.seasonLabel}
-                          onChange={e =>
-                            handleUpdateFemaleSeason(season.id, 'seasonLabel', e.target.value)
-                          }
-                          placeholder="2024/25"
-                          className="w-full px-2.5 py-1.5 text-xs font-mono-tabular font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                        />
-                      </div>
+                <div className="space-y-3">
+                  {femaleInput.seasons.map((season, idx) => {
+                    const hasExactPct =
+                      season.primaryTeamAppearancePct !== undefined ||
+                      season.secondaryTeamAppearancePct !== undefined;
+                    const derivedTier = deriveParticipationTierFromPercentages(
+                      season.primaryTeamAppearancePct,
+                      season.secondaryTeamAppearancePct
+                    );
+                    const displayedTier = derivedTier ?? season.participationTier;
 
-                      <div className="sm:col-span-3">
-                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                          קבוצת גיל בעונה
-                        </label>
-                        <select
-                          value={season.ageBracket}
-                          onChange={e =>
-                            handleUpdateFemaleSeason(
-                              season.id,
-                              'ageBracket',
-                              e.target.value as FemaleAgeBracket
-                            )
-                          }
-                          className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                        >
-                          <option value="12-15">גיל 12–15</option>
-                          <option value="15-17">גיל 15–17</option>
-                          <option value="18-28">גיל 18–28</option>
-                          <option value="28+">גיל 28+</option>
-                        </select>
-                      </div>
+                    return (
+                      <div
+                        key={season.id}
+                        className={`p-3 rounded-xl border space-y-2.5 ${
+                          season.isLoanSeason
+                            ? 'border-amber-200 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30'
+                        }`}
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                              עונה #{idx + 1}
+                            </label>
+                            <input
+                              type="text"
+                              value={season.seasonLabel}
+                              onChange={e =>
+                                handleUpdateFemaleSeason(season.id, 'seasonLabel', e.target.value)
+                              }
+                              placeholder="2024/25"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono-tabular font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            />
+                          </div>
 
-                      <div className="sm:col-span-3">
-                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                          שיחקה מעל 5 חודשים?
-                        </label>
-                        <select
-                          value={season.overFiveMonths ? 'yes' : 'no'}
-                          onChange={e =>
-                            handleUpdateFemaleSeason(
-                              season.id,
-                              'overFiveMonths',
-                              e.target.value === 'yes'
-                            )
-                          }
-                          className={`w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border bg-white dark:bg-slate-800 ${
-                            season.overFiveMonths
-                              ? 'border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
-                              : 'border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-                          }`}
-                        >
-                          <option value="yes">כן (מעל 5 חודשים)</option>
-                          <option value="no">לא (≤ 5 חודשים = 0 ₪)</option>
-                        </select>
-                      </div>
+                          <div className="sm:col-span-3">
+                            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                              גיל בעונת האימון
+                            </label>
+                            <select
+                              value={season.ageBracket}
+                              onChange={e =>
+                                handleUpdateFemaleSeason(
+                                  season.id,
+                                  'ageBracket',
+                                  e.target.value as FemaleAgeBracket
+                                )
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            >
+                              {FEMALE_AGE_BRACKETS.map(b => (
+                                <option key={b} value={b}>
+                                  {FEMALE_AGE_BRACKET_LABELS[b]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
 
-                      <div className="sm:col-span-3">
-                        <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                          שיעור השתתפות במשחקים
-                        </label>
-                        <select
-                          value={season.participationTier}
-                          onChange={e =>
-                            handleUpdateFemaleSeason(
-                              season.id,
-                              'participationTier',
-                              e.target.value as FemaleParticipationTier
-                            )
-                          }
-                          className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                        >
-                          <option value="UNDER_20">{FEMALE_PARTICIPATION_LABELS.UNDER_20}</option>
-                          <option value="BETWEEN_20_50">
-                            {FEMALE_PARTICIPATION_LABELS.BETWEEN_20_50}
-                          </option>
-                          <option value="OVER_50">{FEMALE_PARTICIPATION_LABELS.OVER_50}</option>
-                        </select>
-                      </div>
+                          <div className="sm:col-span-3">
+                            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                              תקופה במועדון
+                            </label>
+                            <select
+                              value={season.isLoanSeason ? 'loan' : season.overFiveMonths ? 'yes' : 'no'}
+                              onChange={e => {
+                                const val = e.target.value;
+                                if (val === 'loan') {
+                                  handleUpdateFemaleSeason(season.id, 'isLoanSeason', true);
+                                } else {
+                                  setFemaleInput(prev => ({
+                                    ...prev,
+                                    seasons: prev.seasons.map(s =>
+                                      s.id === season.id
+                                        ? { ...s, isLoanSeason: false, overFiveMonths: val === 'yes' }
+                                        : s
+                                    )
+                                  }));
+                                }
+                              }}
+                              className={`w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border bg-white dark:bg-slate-800 ${
+                                season.isLoanSeason
+                                  ? 'border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300'
+                                  : season.overFiveMonths
+                                  ? 'border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
+                                  : 'border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                              }`}
+                            >
+                              <option value="yes">מעל 5 חודשים במועדון</option>
+                              <option value="no">≤ 5 חודשים (0 ₪)</option>
+                              <option value="loan">עונת השאלה (מוחרג - 0 ₪)</option>
+                            </select>
+                          </div>
 
-                      <div className="sm:col-span-1 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveFemaleSeason(season.id)}
-                          disabled={femaleInput.seasons.length <= 1}
-                          title="הסר עונה"
-                          className="p-2 text-slate-400 hover:text-rose-600 disabled:opacity-30 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                          <div className="sm:col-span-3">
+                            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                              מדרגת הופעות (הגבוהה מבין 2 הקבוצות)
+                            </label>
+                            <select
+                              value={displayedTier}
+                              disabled={hasExactPct}
+                              onChange={e =>
+                                handleUpdateFemaleSeason(
+                                  season.id,
+                                  'participationTier',
+                                  e.target.value as FemaleParticipationTier
+                                )
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:opacity-75"
+                            >
+                              <option value="UNDER_20">{FEMALE_PARTICIPATION_LABELS.UNDER_20}</option>
+                              <option value="BETWEEN_20_50">
+                                {FEMALE_PARTICIPATION_LABELS.BETWEEN_20_50}
+                              </option>
+                              <option value="OVER_50">{FEMALE_PARTICIPATION_LABELS.OVER_50}</option>
+                            </select>
+                          </div>
+
+                          <div className="sm:col-span-1 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveFemaleSeason(season.id)}
+                              disabled={femaleInput.seasons.length <= 1}
+                              title="הסר עונה"
+                              className="p-2 text-slate-400 hover:text-rose-600 disabled:opacity-30 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Optional exact Primary / Secondary Appearance % inputs (whichever is higher, NEVER combined) */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-slate-200/60 dark:border-slate-700/50 text-[11px]">
+                          <div className="flex items-center gap-2">
+                            <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                              % הופעות ראשית (אופציונלי):
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              placeholder="לפי מדרגה"
+                              value={season.primaryTeamAppearancePct ?? ''}
+                              onChange={e =>
+                                handleUpdateFemaleSeason(
+                                  season.id,
+                                  'primaryTeamAppearancePct',
+                                  e.target.value === ''
+                                    ? undefined
+                                    : Math.max(0, Math.min(100, Number(e.target.value) || 0))
+                                )
+                              }
+                              className="w-24 px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                              % הופעות משנית (אופציונלי):
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              placeholder="לפי מדרגה"
+                              value={season.secondaryTeamAppearancePct ?? ''}
+                              onChange={e =>
+                                handleUpdateFemaleSeason(
+                                  season.id,
+                                  'secondaryTeamAppearancePct',
+                                  e.target.value === ''
+                                    ? undefined
+                                    : Math.max(0, Math.min(100, Number(e.target.value) || 0))
+                                )
+                              }
+                              className="w-24 px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
-                {/* Collapsible Female Tariff Reference */}
+                {/* Collapsible Female Tariff Reference (Sept 2026 5-Bracket Table) */}
                 <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
                   <button
                     type="button"
@@ -1298,7 +1897,7 @@ export const TrainingCompensationView: React.FC = () => {
                     className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-300"
                   >
                     <Info className="w-3.5 h-3.5" />
-                    <span>טבלת תעריפי בסיס לעונה מלאה (תוספת ראשונה סעיף 1, בש"ח)</span>
+                    <span>טבלת תעריפי בסיס לעונה מלאה (ספטמבר 2026 — תוספת ראשונה, בש"ח)</span>
                     {showFemaleTariffTable ? (
                       <ChevronUp className="w-3.5 h-3.5" />
                     ) : (
@@ -1311,17 +1910,17 @@ export const TrainingCompensationView: React.FC = () => {
                       <table className="w-full text-xs text-right font-mono-tabular">
                         <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-sans">
                           <tr>
-                            <th className="py-2 px-3">קבוצת גיל</th>
-                            <th className="py-2 px-3">פחות מ-20%</th>
-                            <th className="py-2 px-3">20% עד 50%</th>
-                            <th className="py-2 px-3">למעלה מ-50%</th>
+                            <th className="py-2 px-3">גיל בעונת האימון</th>
+                            <th className="py-2 px-3">פחות מ-20% הופעות</th>
+                            <th className="py-2 px-3">20% – 50% הופעות</th>
+                            <th className="py-2 px-3">מעל 50% הופעות</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                          {(['12-15', '15-17', '18-28', '28+'] as FemaleAgeBracket[]).map(b => (
+                          {FEMALE_AGE_BRACKETS.map(b => (
                             <tr key={b}>
                               <td className="py-1.5 px-3 font-sans font-bold text-slate-800 dark:text-slate-200">
-                                גיל {b}
+                                {FEMALE_AGE_BRACKET_LABELS[b]}
                               </td>
                               <td className="py-1.5 px-3 text-slate-500">
                                 {formatIls(FEMALE_SEASON_TARIFFS[b].UNDER_20)}
@@ -1341,11 +1940,11 @@ export const TrainingCompensationView: React.FC = () => {
                 </div>
               </section>
 
-              {/* Card 3: Bonuses & Multipliers */}
+              {/* Card 3: Special Bonuses & Modifiers */}
               <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs">
                 <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
                   <Award className="w-4 h-4 text-emerald-600" />
-                  <span>3. תוספות ומקדמים (אקדמיה, נבחרת ישראל ומקדם גיל)</span>
+                  <span>3. תוספות ומקדמים (אקדמיית ההתאחדות, נבחרת ישראל ומקדם גיל 24+)</span>
                 </h2>
 
                 {/* IFA Football Academy Checkbox */}
@@ -1373,43 +1972,90 @@ export const TrainingCompensationView: React.FC = () => {
                   </div>
                 </label>
 
-                {/* National Team Bonus Selector */}
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
-                    רקורד בנבחרת ישראל (תוספת אחת הגבוהה ביותר — לא מצטבר, תוספת ראשונה סעיף 3):
-                  </label>
-                  <div className="space-y-1.5">
-                    {FEMALE_NATIONAL_TEAM_OPTIONS.map(opt => (
-                      <label
-                        key={opt.value}
-                        className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border cursor-pointer transition-colors text-xs ${
-                          femaleInput.nationalTeamTier === opt.value
-                            ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 text-slate-900 dark:text-white font-semibold'
-                            : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
+                {/* National Team Exact Match Counters */}
+                {(() => {
+                  const ntEval = evaluateFemaleNationalTeamBonus({
+                    seniorNtMatchesLast2Yrs: femaleInput.seniorNtMatchesLast2Yrs,
+                    seniorNtMatchesCareer: femaleInput.seniorNtMatchesCareer,
+                    youthNtMatchesLast2Yrs: femaleInput.youthNtMatchesLast2Yrs,
+                    fallbackTier: femaleInput.nationalTeamTier
+                  });
+                  return (
+                    <div className="space-y-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                          הופעות בינלאומיות רשמיות בנבחרת ישראל (לא מצטבר — חל רק האחוז הגבוה ביותר):
+                        </span>
+                        <span className="font-mono-tabular text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                          תוספת נבחרת מחושבת: +{ntEval.bonusPct}%
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                            בוגרת ב-2 שנים אחרונות (≥10 = +20%)
+                          </label>
                           <input
-                            type="radio"
-                            name="femaleNationalTeam"
-                            checked={femaleInput.nationalTeamTier === opt.value}
-                            onChange={() =>
+                            type="number"
+                            min={0}
+                            value={femaleInput.seniorNtMatchesLast2Yrs}
+                            onChange={e =>
                               setFemaleInput(prev => ({
                                 ...prev,
-                                nationalTeamTier: opt.value as FemaleNationalTeamTier
+                                seniorNtMatchesLast2Yrs: Math.max(0, Number(e.target.value) || 0),
+                                nationalTeamTier: 'NONE'
                               }))
                             }
-                            className="accent-emerald-600 shrink-0"
+                            className="w-full px-3 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                           />
-                          <span>{opt.label}</span>
                         </div>
-                        <span className="font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
-                          +{opt.bonusPct}%
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                            בוגרת בכל הקריירה (≥14 = +10%)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={femaleInput.seniorNtMatchesCareer}
+                            onChange={e =>
+                              setFemaleInput(prev => ({
+                                ...prev,
+                                seniorNtMatchesCareer: Math.max(0, Number(e.target.value) || 0),
+                                nationalTeamTier: 'NONE'
+                              }))
+                            }
+                            className="w-full px-3 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                            נערות/צעירה ב-2 שנים (≥4 = +10%)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={femaleInput.youthNtMatchesLast2Yrs}
+                            onChange={e =>
+                              setFemaleInput(prev => ({
+                                ...prev,
+                                youthNtMatchesLast2Yrs: Math.max(0, Number(e.target.value) || 0),
+                                nationalTeamTier: 'NONE'
+                              }))
+                            }
+                            className="w-full px-3 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                        קביעה פעילה: <strong className="text-slate-900 dark:text-white">{ntEval.reasonHe}</strong>
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
             </>
           )}
@@ -1428,7 +2074,11 @@ export const TrainingCompensationView: React.FC = () => {
             <div className="flex items-center justify-between gap-2 text-xs font-semibold text-emerald-200/90">
               <span>סכום פיצוי סופי לתשלום</span>
               <span className="font-mono-tabular px-2 py-0.5 rounded bg-white/10 text-white">
-                {track === 'male' ? 'תקנון קטינים (בנים)' : 'תקנון כדורגל נשים'}
+                {track === 'male'
+                  ? 'תקנון קטינים (בנים)'
+                  : femaleResult.isMinor
+                  ? 'נשים ספט׳ 2026 · קטינה (<17)'
+                  : 'נשים ספט׳ 2026 · בוגרת (17+)'}
               </span>
             </div>
 
@@ -1442,14 +2092,14 @@ export const TrainingCompensationView: React.FC = () => {
                   <>
                     <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
                     <span className="text-emerald-100 font-semibold">
-                      עומד בתנאי הזכאות לדמי השבחה
+                      עומדת בתנאי הזכאות לדמי השבחה
                     </span>
                   </>
                 ) : (
                   <>
                     <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
                     <span className="text-rose-200 font-semibold">
-                      אין זכאות לדמי השבחה (0 ₪)
+                      פטור מדמי השבחה (0 ₪)
                     </span>
                   </>
                 )}
@@ -1460,6 +2110,16 @@ export const TrainingCompensationView: React.FC = () => {
               </span>
             </div>
           </div>
+
+          {/* Minor Transfer Eligibility & Timeline + Quotas Card (Female < 17) */}
+          {track === 'female' && femaleResult.isMinor && (
+            <FemaleMinorEligibilityCard
+              result={femaleResult.minorEligibility}
+              language="he"
+              variant="full"
+              showQuotaAlert
+            />
+          )}
 
           {/* Eligibility / Disqualification Reasons Box */}
           {!activeResult.isEligible && (
@@ -1575,7 +2235,7 @@ export const TrainingCompensationView: React.FC = () => {
                       <tr>
                         <th className="py-2 px-3 font-semibold">עונה</th>
                         <th className="py-2 px-3 font-semibold">גיל</th>
-                        <th className="py-2 px-3 font-semibold">&gt;5 חודשים</th>
+                        <th className="py-2 px-3 font-semibold">&gt;5 חו׳ / השאלה</th>
                         <th className="py-2 px-3 font-semibold">השתתפות</th>
                         <th className="py-2 px-3 font-semibold">סכום עונה</th>
                       </tr>
@@ -1588,18 +2248,22 @@ export const TrainingCompensationView: React.FC = () => {
                           </td>
                           <td className="py-2 px-3 font-mono-tabular">{row.ageBracket}</td>
                           <td className="py-2 px-3">
-                            {row.overFiveMonths ? (
+                            {row.isLoanSeason ? (
+                              <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                                השאלה (מוחרג)
+                              </span>
+                            ) : row.overFiveMonths ? (
                               <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                                כן
+                                כן (&gt;5 חו׳)
                               </span>
                             ) : (
                               <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                                לא
+                                לא (≤5 חו׳)
                               </span>
                             )}
                           </td>
                           <td className="py-2 px-3 text-[11px]">
-                            {FEMALE_PARTICIPATION_LABELS[row.participationTier]}
+                            {FEMALE_PARTICIPATION_LABELS[row.effectiveTier]}
                           </td>
                           <td className="py-2 px-3 font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400">
                             {formatIls(row.seasonSubtotal)}
@@ -1613,7 +2277,7 @@ export const TrainingCompensationView: React.FC = () => {
                 <div className="p-4 bg-slate-50/70 dark:bg-slate-800/40 space-y-2 text-xs">
                   <div className="flex justify-between">
                     <span className="text-slate-600 dark:text-slate-400">
-                      סכום בסיס מצטבר מהעונות:
+                      סכום בסיס מצטבר מעונות אימון:
                     </span>
                     <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
                       {formatIls(femaleResult.sumOfSeasonBaseAmounts)}
@@ -1622,7 +2286,7 @@ export const TrainingCompensationView: React.FC = () => {
 
                   <div className="flex justify-between">
                     <span className="text-slate-600 dark:text-slate-400">
-                      מקדם ליגה (תוספת ראשונה סעיף 2 — מעל גיל 24):
+                      מקדם ליגת קבוצת יעד (מעל גיל 24):
                     </span>
                     <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
                       {Math.round(femaleResult.ageOver24Multiplier * 100)}% (
@@ -1630,18 +2294,18 @@ export const TrainingCompensationView: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-slate-600 dark:text-slate-400">
-                      תוספת נבחרת ישראל (+{femaleResult.nationalTeamBonusPct}%):
+                      תוספת נבחרת ישראל (+{femaleResult.nationalTeamBonusPct}% · לא מצטבר):
                     </span>
-                    <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
+                    <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                       +{formatIls(femaleResult.nationalTeamBonusAmount)}
                     </span>
                   </div>
 
                   <div className="flex justify-between">
                     <span className="text-slate-600 dark:text-slate-400">
-                      תוספת סגל אקדמיית ההתאחדות (סעיף 31(ב)):
+                      תוספת אקדמיית ההתאחדות (סעיף 31(ב)):
                     </span>
                     <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
                       +{formatIls(femaleResult.academyBonusAmount)}
@@ -1665,6 +2329,24 @@ export const TrainingCompensationView: React.FC = () => {
                     <span className="font-mono-tabular text-emerald-700 dark:text-emerald-400">
                       {formatIls(femaleResult.finalCompensation)}
                     </span>
+                  </div>
+
+                  {/* Legal Payment & Non-Precondition Reminder */}
+                  <div className="mt-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/80 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed flex items-start gap-2">
+                    <Info className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <strong className="text-slate-900 dark:text-white block">
+                        הבהרה משפטית (פרק 4 לתקנון):
+                      </strong>
+                      <span>
+                        החובה לשלם את דמי ההשבחה חלה על <strong>הקבוצה הקולטת בלבד</strong>, ותשלום דמי ההשבחה <strong>אינו מהווה תנאי מוקדם</strong> לרישום ההעברה בהתאחדות לכדורגל.
+                      </span>
+                      {language === 'en' && (
+                        <span className="block text-[10px] text-slate-400 mt-0.5">
+                          Payment is due from the receiving club and is NOT a precondition for registering the transfer.
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

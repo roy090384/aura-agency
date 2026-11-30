@@ -36,6 +36,7 @@
         "assists": { "type": "number" },
         "goalInvolvementTarget": { "type": "number" },
         "trainingAgreement": { "type": "object" },
+        "femaleRegData": { "type": "object", "description": "September 2026 IFA Female Players transfer status, loan history, minutes/appearances metrics, per-season training history, academy and national team data." },
         "userId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "maxLength": 64 }
       },

@@ -1,5 +1,26 @@
 import { ClubCategory, IfaClub, getCategoryLabelHe, loadIfaClubs, lookupClubCategory } from '../data/ifaClubs';
-import { Player } from '../types/player';
+import {
+  Player,
+  FemaleAgeBracket,
+  FemaleParticipationTier,
+  WomenLeagueTier,
+  FemaleNationalTeamTier,
+  FemaleTransferTrigger,
+  FemaleLoanPeriod,
+  FemaleTrainingSeason,
+  FemalePlayerRegulationData
+} from '../types/player';
+
+export type {
+  FemaleAgeBracket,
+  FemaleParticipationTier,
+  WomenLeagueTier,
+  FemaleNationalTeamTier,
+  FemaleTransferTrigger,
+  FemaleLoanPeriod,
+  FemaleTrainingSeason,
+  FemalePlayerRegulationData
+};
 
 export type TrainingAgeMale = 12 | 13 | 14 | 15 | 16 | 17;
 
@@ -88,6 +109,20 @@ export function parseUtcDate(dateStr: string): Date | null {
   return dt;
 }
 
+export function formatUtcDateIso(dt: Date): string {
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addUtcDays(dateStr: string, days: number): string | null {
+  const dt = parseUtcDate(dateStr);
+  if (!dt) return null;
+  const next = new Date(dt.getTime() + days * MS_PER_DAY);
+  return formatUtcDateIso(next);
+}
+
 export function calculateExactAge(birthDateStr: string, targetDateStr: string): number | null {
   const birth = parseUtcDate(birthDateStr);
   const target = parseUtcDate(targetDateStr);
@@ -104,21 +139,12 @@ export function calculateExactAge(birthDateStr: string, targetDateStr: string): 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
- * Counts inclusive days of intersection between [aStart, aEnd] and [bStart, bEnd]
- */
-function countInclusiveOverlapDays(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date): number {
-  const start = aStart.getTime() > bStart.getTime() ? aStart : bStart;
-  const end = aEnd.getTime() < bEnd.getTime() ? aEnd : bEnd;
-  if (end.getTime() < start.getTime()) return 0;
-  return Math.floor((end.getTime() - start.getTime()) / MS_PER_DAY) + 1;
-}
-
-/**
  * Computes exact calendar days registered in the transferring club during a given calendarYear,
  * excluding any loan periods (also intersected cleanly so overlapping loans aren't double-counted).
  */
-export function computeCalendarDaysInYear(
-  calendarYear: number,
+export function computeCalendarDaysInSpan(
+  spanStart: Date,
+  spanEnd: Date,
   regStartStr: string,
   regEndStr: string,
   transferDateStr: string,
@@ -129,24 +155,18 @@ export function computeCalendarDaysInYear(
   const transferDt = parseUtcDate(transferDateStr);
   if (!regStart || !regEndRaw) return 0;
 
-  // Cap registration end by transferDate if transferDate is valid and earlier
   const regEnd =
     transferDt && transferDt.getTime() < regEndRaw.getTime() ? transferDt : regEndRaw;
 
   if (regEnd.getTime() < regStart.getTime()) return 0;
 
-  const yearStart = new Date(Date.UTC(calendarYear, 0, 1));
-  const yearEnd = new Date(Date.UTC(calendarYear, 11, 31));
-
-  // Total overlap with the calendar year
-  const activeStart = regStart.getTime() > yearStart.getTime() ? regStart : yearStart;
-  const activeEnd = regEnd.getTime() < yearEnd.getTime() ? regEnd : yearEnd;
+  const activeStart = regStart.getTime() > spanStart.getTime() ? regStart : spanStart;
+  const activeEnd = regEnd.getTime() < spanEnd.getTime() ? regEnd : spanEnd;
 
   if (activeEnd.getTime() < activeStart.getTime()) return 0;
 
   const totalRegDays = Math.floor((activeEnd.getTime() - activeStart.getTime()) / MS_PER_DAY) + 1;
 
-  // Subtract loan days within [activeStart, activeEnd] (merge overlapping loan intervals first)
   const validLoans = loanPeriods
     .map(lp => {
       const ls = parseUtcDate(lp.startDate);
@@ -180,6 +200,25 @@ export function computeCalendarDaysInYear(
   }
 
   return Math.max(0, totalRegDays - loanDays);
+}
+
+export function computeCalendarDaysInYear(
+  calendarYear: number,
+  regStartStr: string,
+  regEndStr: string,
+  transferDateStr: string,
+  loanPeriods: LoanPeriod[]
+): number {
+  const yearStart = new Date(Date.UTC(calendarYear, 0, 1));
+  const yearEnd = new Date(Date.UTC(calendarYear, 11, 31));
+  return computeCalendarDaysInSpan(
+    yearStart,
+    yearEnd,
+    regStartStr,
+    regEndStr,
+    transferDateStr,
+    loanPeriods
+  );
 }
 
 export function calculateMaleTrainingCompensation(
@@ -338,22 +377,29 @@ export function buildMaleSummaryText(
 }
 
 // =====================================================================
-// TRACK 2: FEMALE (חישוב לבנות - תקנון מעמד והעברות שחקניות כדורגל)
+// TRACK 2: FEMALE (חישוב לבנות - תקנון מעמד והעברות שחקניות כדורגל, ספטמבר 2026)
 // =====================================================================
 
-export type WomenLeagueTier = 'TOP' | 'SECOND' | 'THIRD_FOURTH';
-export type FemaleAgeBracket = '12-15' | '15-17' | '18-28' | '28+';
-export type FemaleParticipationTier = 'UNDER_20' | 'BETWEEN_20_50' | 'OVER_50';
-export type FemaleNationalTeamTier =
-  | 'NONE'
-  | 'SENIOR_10_RECENT'
-  | 'SENIOR_14_CAREER'
-  | 'YOUTH_4_RECENT';
+export const FEMALE_AGE_BRACKETS: FemaleAgeBracket[] = [
+  '12-13',
+  '13-15',
+  '16-17',
+  '18-28',
+  '28+'
+];
+
+export const FEMALE_AGE_BRACKET_LABELS: Record<FemaleAgeBracket, string> = {
+  '12-13': 'גיל 12–13',
+  '13-15': 'גיל 13–15',
+  '16-17': 'גיל 16–17',
+  '18-28': 'גיל 18–28',
+  '28+': 'גיל 28+'
+};
 
 export const WOMEN_LEAGUE_LABELS: Record<WomenLeagueTier, string> = {
-  TOP: 'ליגת הנשים הבכירה',
-  SECOND: 'ליגת הנשים השנייה',
-  THIRD_FOURTH: 'ליגת הנשים השלישית או הרביעית'
+  TOP: 'ליגת הנשים הבכירה (100%)',
+  SECOND: 'ליגת הנשים השנייה (50%)',
+  THIRD_FOURTH: 'ליגת הנשים השלישית או הרביעית (25%)'
 };
 
 export const FEMALE_PARTICIPATION_LABELS: Record<FemaleParticipationTier, string> = {
@@ -361,6 +407,56 @@ export const FEMALE_PARTICIPATION_LABELS: Record<FemaleParticipationTier, string
   BETWEEN_20_50: '20% עד 50%',
   OVER_50: 'למעלה מ-50%'
 };
+
+export const FEMALE_TRANSFER_TRIGGER_OPTIONS: {
+  value: FemaleTransferTrigger;
+  labelHe: string;
+  labelEn: string;
+  isCompensable: boolean;
+}[] = [
+  {
+    value: 'UNILATERAL_NOTICE',
+    labelHe: 'הודעת עזיבה חד-צדדית (סעיפים 12 / 13)',
+    labelEn: 'Unilateral Transfer Notice (Sections 12/13)',
+    isCompensable: true
+  },
+  {
+    value: 'END_OF_TRAINING_AGREEMENT',
+    labelHe: 'סיום הסכם הכשרה (הגעה לתום חוזה)',
+    labelEn: 'End of Training Agreement',
+    isCompensable: true
+  },
+  {
+    value: 'END_OF_ADULT_AGREEMENT',
+    labelHe: 'סיום הסכם שחקנית בוגרת',
+    labelEn: 'End of Adult Player Agreement',
+    isCompensable: true
+  },
+  {
+    value: 'SPORTS_LAW',
+    labelHe: 'העברה לפי חוק הספורט',
+    labelEn: 'Transfer under Sports Law',
+    isCompensable: true
+  },
+  {
+    value: 'CLUB_LIQUIDATION',
+    labelHe: 'פירוק / חדלות פירעון של המועדון',
+    labelEn: 'Club Liquidation / Insolvency',
+    isCompensable: true
+  },
+  {
+    value: 'CLUB_FAILED_RENEWAL',
+    labelHe: 'המועדון לא חידש רישום במועד / ביטל רישום (פטור - 0 ₪)',
+    labelEn: 'Club failed to renew / canceled registration (Exempt - 0 ₪)',
+    isCompensable: false
+  },
+  {
+    value: 'OTHER_EXEMPT',
+    labelHe: 'עילה אחרת / ויתור מועדון ללא זכאות לדמי השבחה (0 ₪)',
+    labelEn: 'No qualifying trigger / Club waiver (0 ₪)',
+    isCompensable: false
+  }
+];
 
 export const FEMALE_NATIONAL_TEAM_OPTIONS: {
   value: FemaleNationalTeamTier;
@@ -370,31 +466,32 @@ export const FEMALE_NATIONAL_TEAM_OPTIONS: {
   { value: 'NONE', label: 'ללא תוספת נבחרת (0%)', bonusPct: 0 },
   {
     value: 'SENIOR_10_RECENT',
-    label: 'לפחות 10 משחקי נבחרת בוגרת רשמיים בשנתיים שקדמו להעברה (+20%)',
+    label: 'נבחרת בוגרת: ≥ 10 משחקים בינלאומיים רשמיים בשנתיים שלפני ההעברה (+20%)',
     bonusPct: 20
   },
   {
     value: 'SENIOR_14_CAREER',
-    label: 'לפחות 14 משחקי נבחרת בוגרת רשמיים לאורך כל הקריירה (+10%)',
+    label: 'נבחרת בוגרת: ≥ 14 משחקים בינלאומיים רשמיים לאורך הקריירה (+10%)',
     bonusPct: 10
   },
   {
     value: 'YOUTH_4_RECENT',
-    label: 'לפחות 4 משחקי נבחרת צעירה/נערות רשמיים בשנתיים שקדמו להעברה (+10%)',
+    label: 'נבחרת נערות/צעירה: ≥ 4 משחקים בינלאומיים רשמיים בשנתיים שלפני ההעברה (+10%)',
     bonusPct: 10
   }
 ];
 
 /**
- * First Addendum Section 1 (תוספת ראשונה סעיף 1)
- * Base annual amounts in ILS (₪) for seasons > 5 months
+ * September 2026 IFA Female Players Regulations — Chapter 4 & First Addendum
+ * Base annual amounts in ILS (₪) for seasons > 5 months (excluding loan seasons)
  */
 export const FEMALE_SEASON_TARIFFS: Record<
   FemaleAgeBracket,
   Record<FemaleParticipationTier, number>
 > = {
-  '12-15': { UNDER_20: 0, BETWEEN_20_50: 1500, OVER_50: 3000 },
-  '15-17': { UNDER_20: 0, BETWEEN_20_50: 2500, OVER_50: 5000 },
+  '12-13': { UNDER_20: 0, BETWEEN_20_50: 2000, OVER_50: 4000 },
+  '13-15': { UNDER_20: 0, BETWEEN_20_50: 3000, OVER_50: 6000 },
+  '16-17': { UNDER_20: 0, BETWEEN_20_50: 4000, OVER_50: 8000 },
   '18-28': { UNDER_20: 0, BETWEEN_20_50: 3000, OVER_50: 6000 },
   '28+': { UNDER_20: 0, BETWEEN_20_50: 2000, OVER_50: 4000 }
 };
@@ -405,12 +502,500 @@ export const FEMALE_OVER_24_MULTIPLIER: Record<WomenLeagueTier, number> = {
   THIRD_FOURTH: 0.25
 };
 
-export interface FemaleTrainingSeason {
-  id: string;
-  seasonLabel: string; // e.g., "2024/25"
-  ageBracket: FemaleAgeBracket;
-  overFiveMonths: boolean;
-  participationTier: FemaleParticipationTier;
+export function normalizeFemaleAgeBracket(raw: string): FemaleAgeBracket {
+  if (raw === '12-15') return '13-15';
+  if (raw === '15-17') return '16-17';
+  if (
+    raw === '12-13' ||
+    raw === '13-15' ||
+    raw === '16-17' ||
+    raw === '18-28' ||
+    raw === '28+'
+  ) {
+    return raw;
+  }
+  return '18-28';
+}
+
+export function mapFemaleSeasonAgeBracket(age: number): FemaleAgeBracket | null {
+  if (age < 12) return null;
+  if (age === 12) return '12-13';
+  if (age <= 15) return '13-15';
+  if (age <= 17) return '16-17';
+  if (age <= 28) return '18-28';
+  return '28+';
+}
+
+/**
+ * Evaluates Primary vs Secondary team percentage separately (NEVER combined).
+ * Returns the higher valid percentage, or null if neither is specified.
+ */
+export function getSeparateBestTeamPct(
+  primaryPct?: number,
+  secondaryPct?: number
+): number | null {
+  const vals: number[] = [];
+  if (typeof primaryPct === 'number' && Number.isFinite(primaryPct)) {
+    vals.push(Math.max(0, Math.min(100, primaryPct)));
+  }
+  if (typeof secondaryPct === 'number' && Number.isFinite(secondaryPct)) {
+    vals.push(Math.max(0, Math.min(100, secondaryPct)));
+  }
+  if (vals.length === 0) return null;
+  return Math.max(...vals);
+}
+
+export function deriveParticipationTierFromPercentages(
+  primaryPct?: number,
+  secondaryPct?: number
+): FemaleParticipationTier | null {
+  const best = getSeparateBestTeamPct(primaryPct, secondaryPct);
+  if (best === null) return null;
+  if (best < 20) return 'UNDER_20';
+  if (best <= 50) return 'BETWEEN_20_50';
+  return 'OVER_50';
+}
+
+export interface AdjustedOffSeasonWindow {
+  year: number;
+  startIso: string;
+  endIso: string;
+  wasStartShifted: boolean;
+  wasEndShifted: boolean;
+}
+
+/**
+ * Registration Off-Season (פגרת הרישום): June 1 – July 15.
+ * Automatically shifts forward to Sunday if falling on Friday (day 5) or Saturday (day 6).
+ */
+export function getAdjustedRegistrationOffSeason(year: number): AdjustedOffSeasonWindow {
+  const rawStart = new Date(Date.UTC(year, 5, 1)); // June 1
+  const startDow = rawStart.getUTCDay();
+  const startShift = startDow === 5 ? 2 : startDow === 6 ? 1 : 0;
+  const adjStart = new Date(rawStart.getTime() + startShift * MS_PER_DAY);
+
+  const rawEnd = new Date(Date.UTC(year, 6, 15)); // July 15
+  const endDow = rawEnd.getUTCDay();
+  const endShift = endDow === 5 ? 2 : endDow === 6 ? 1 : 0;
+  const adjEnd = new Date(rawEnd.getTime() + endShift * MS_PER_DAY);
+
+  return {
+    year,
+    startIso: formatUtcDateIso(adjStart),
+    endIso: formatUtcDateIso(adjEnd),
+    wasStartShifted: startShift > 0,
+    wasEndShifted: endShift > 0
+  };
+}
+
+export interface NationalTeamBonusEvaluation {
+  tier: FemaleNationalTeamTier;
+  bonusPct: number;
+  reasonHe: string;
+  reasonEn: string;
+}
+
+export function evaluateFemaleNationalTeamBonus(params: {
+  seniorNtMatchesLast2Yrs?: number;
+  seniorNtMatchesCareer?: number;
+  youthNtMatchesLast2Yrs?: number;
+  fallbackTier?: FemaleNationalTeamTier;
+}): NationalTeamBonusEvaluation {
+  const s2 = Math.max(0, Number(params.seniorNtMatchesLast2Yrs) || 0);
+  const sCareer = Math.max(0, Number(params.seniorNtMatchesCareer) || 0);
+  const y2 = Math.max(0, Number(params.youthNtMatchesLast2Yrs) || 0);
+
+  if (s2 >= 10) {
+    return {
+      tier: 'SENIOR_10_RECENT',
+      bonusPct: 20,
+      reasonHe: `נבחרת בוגרת (${s2} משחקים בשנתיים האחרונות ≥ 10) → +20%`,
+      reasonEn: `Senior NT (${s2} matches in last 2 yrs ≥ 10) → +20%`
+    };
+  }
+  if (sCareer >= 14) {
+    return {
+      tier: 'SENIOR_14_CAREER',
+      bonusPct: 10,
+      reasonHe: `נבחרת בוגרת (${sCareer} משחקים בקריירה ≥ 14) → +10%`,
+      reasonEn: `Senior NT (${sCareer} career matches ≥ 14) → +10%`
+    };
+  }
+  if (y2 >= 4) {
+    return {
+      tier: 'YOUTH_4_RECENT',
+      bonusPct: 10,
+      reasonHe: `נבחרת צעירה/נערות (${y2} משחקים בשנתיים האחרונות ≥ 4) → +10%`,
+      reasonEn: `Youth NT (${y2} matches in last 2 yrs ≥ 4) → +10%`
+    };
+  }
+  if (params.fallbackTier && params.fallbackTier !== 'NONE') {
+    const opt = FEMALE_NATIONAL_TEAM_OPTIONS.find(o => o.value === params.fallbackTier);
+    if (opt && opt.bonusPct > 0) {
+      return {
+        tier: opt.value,
+        bonusPct: opt.bonusPct,
+        reasonHe: opt.label,
+        reasonEn: `+${opt.bonusPct}% National Team bonus`
+      };
+    }
+  }
+  return {
+    tier: 'NONE',
+    bonusPct: 0,
+    reasonHe: 'ללא תוספת נבחרת (0%)',
+    reasonEn: 'No National Team bonus (0%)'
+  };
+}
+
+export type FemaleMinorRuleCode =
+  | 'ADULT_17_PLUS'
+  | 'ACTIVE_TRAINING_AGREEMENT'
+  | 'UNDER_15_ANYTIME_14D'
+  | 'AGE_15_17_OFFSEASON_14D'
+  | 'AGE_15_17_MIDSEASON_10D'
+  | 'AGE_15_17_END_OF_SEASON';
+
+export interface FemaleMinorTransferEligibilityResult {
+  ageAtTarget: number | null;
+  isMinor: boolean; // < 17
+  isUnder18: boolean; // < 18
+  trainingAgreementActive: boolean;
+  trainingAgreementOver3YearsWarning: boolean;
+  offSeasonWindow: AdjustedOffSeasonWindow;
+  ruleCode: FemaleMinorRuleCode;
+  canTransferViaUnilateralNotice: boolean;
+  waitingPeriodDays: number | null;
+  eligibleRegistrationDate: string | null;
+  bestMidSeasonMinutesPct: number | null;
+  badgeLabelHe: string;
+  badgeLabelEn: string;
+  timelineSummaryHe: string;
+  timelineSummaryEn: string;
+  quotaReminderHe: string;
+  quotaReminderEn: string;
+}
+
+export function evaluateFemaleMinorTransferEligibility(params: {
+  birthDate?: string;
+  exactAge?: number;
+  targetDate: string;
+  hasTrainingAgreement?: boolean;
+  trainingAgreementStartDate?: string;
+  trainingAgreementExpiryDate?: string;
+  noticeSubmittedDate?: string;
+  secondHalfStartDate?: string;
+  midSeasonPrimaryMinutesPct?: number;
+  midSeasonSecondaryMinutesPct?: number;
+}): FemaleMinorTransferEligibilityResult {
+  const safeTarget = parseUtcDate(params.targetDate)
+    ? params.targetDate
+    : formatUtcDateIso(new Date());
+  const targetDt = parseUtcDate(safeTarget)!;
+
+  const ageAtTarget =
+    params.birthDate && parseUtcDate(params.birthDate)
+      ? calculateExactAge(params.birthDate, safeTarget)
+      : typeof params.exactAge === 'number' && Number.isFinite(params.exactAge)
+      ? Math.floor(params.exactAge)
+      : null;
+
+  const isMinor = ageAtTarget !== null && ageAtTarget < 17;
+  const isUnder18 = ageAtTarget !== null && ageAtTarget < 18;
+
+  const hasAgreement = Boolean(params.hasTrainingAgreement);
+  const expiryDt = params.trainingAgreementExpiryDate
+    ? parseUtcDate(params.trainingAgreementExpiryDate)
+    : null;
+  const trainingAgreementActive =
+    hasAgreement && (!expiryDt || targetDt.getTime() <= expiryDt.getTime());
+
+  // Max contract length for players under 18 is 3 years
+  let trainingAgreementOver3YearsWarning = false;
+  if (isUnder18 && hasAgreement && expiryDt) {
+    const startDt =
+      (params.trainingAgreementStartDate && parseUtcDate(params.trainingAgreementStartDate)) ||
+      targetDt;
+    const durationDays = Math.floor((expiryDt.getTime() - startDt.getTime()) / MS_PER_DAY);
+    if (durationDays > 3 * 365 + 1) {
+      trainingAgreementOver3YearsWarning = true;
+    }
+  }
+
+  // Relevant Registration Off-Season year (based on notice date if set, else target date)
+  const noticeDt = params.noticeSubmittedDate ? parseUtcDate(params.noticeSubmittedDate) : null;
+  const refDt = noticeDt || targetDt;
+  const offSeasonWindow = getAdjustedRegistrationOffSeason(refDt.getUTCFullYear());
+
+  // Determine which playing season end applies if transferring at end of season:
+  // Season ends May 31 / Off-Season opens June 1 (Sunday-adjusted)
+  const seasonEndYear =
+    refDt.getUTCMonth() >= 6 ? refDt.getUTCFullYear() + 1 : refDt.getUTCFullYear();
+  const endOfSeasonOffSeason = getAdjustedRegistrationOffSeason(seasonEndYear);
+
+  const bestMidSeasonMinutesPct = getSeparateBestTeamPct(
+    params.midSeasonPrimaryMinutesPct,
+    params.midSeasonSecondaryMinutesPct
+  );
+
+  const quotaReminderHe =
+    'מגבלת מכסות לקבוצה קולטת: עד 3 שחקניות בעונה בהודעת עזיבה חד-צדדית / חוק הספורט בכל המחלקות, ועד שחקנית 1 לשנתון (נערות/ילדות) מאותו מועדון מעביר.';
+  const quotaReminderEn =
+    'Receiving club quota: max 3 players per season via unilateral notice / Sports Law across all units, and max 1 player per youth unit (Na\'arot/Yeladot) from the same transferring club.';
+
+  if (!isMinor) {
+    return {
+      ageAtTarget,
+      isMinor: false,
+      isUnder18,
+      trainingAgreementActive,
+      trainingAgreementOver3YearsWarning,
+      offSeasonWindow,
+      ruleCode: 'ADULT_17_PLUS',
+      canTransferViaUnilateralNotice: false,
+      waitingPeriodDays: null,
+      eligibleRegistrationDate: null,
+      bestMidSeasonMinutesPct,
+      badgeLabelHe: 'שחקנית בוגרת (17+)',
+      badgeLabelEn: 'Adult Player (17+)',
+      timelineSummaryHe:
+        'שחקנית מגיל 17 ומעלה אינה כפופה לכללי העברת קטינות (חלים כללי סיום הסכם בוגרות / הסכם הכשרה).',
+      timelineSummaryEn:
+        'Player is 17 or older — minor transfer notice timelines do not apply (governed by adult contract/registration rules).',
+      quotaReminderHe,
+      quotaReminderEn
+    };
+  }
+
+  // Minor (< 17) with active Training Agreement
+  if (trainingAgreementActive) {
+    return {
+      ageAtTarget,
+      isMinor: true,
+      isUnder18: true,
+      trainingAgreementActive: true,
+      trainingAgreementOver3YearsWarning,
+      offSeasonWindow,
+      ruleCode: 'ACTIVE_TRAINING_AGREEMENT',
+      canTransferViaUnilateralNotice: false,
+      waitingPeriodDays: null,
+      eligibleRegistrationDate: expiryDt ? formatUtcDateIso(expiryDt) : null,
+      bestMidSeasonMinutesPct,
+      badgeLabelHe: 'הסכם הכשרה בתוקף · חסום להודעה חד-צדדית',
+      badgeLabelEn: 'Active Training Agreement · Unilateral Blocked',
+      timelineSummaryHe: expiryDt
+        ? `קיים הסכם הכשרה בתוקף עד ${formatUtcDateIso(expiryDt)} — הודעות עזיבה חד-צדדיות (סעיפים 12 ו-13) אינן חלות; ניתן לעבור רק בסיום ההסכם או בהתאם לתנאיו.`
+        : 'קיים הסכם הכשרה בתוקף — הודעות עזיבה חד-צדדיות (סעיפים 12 ו-13) אינן חלות; ניתן לעבור רק בסיום ההסכם או בהתאם לתנאיו.',
+      timelineSummaryEn: expiryDt
+        ? `Active Training Agreement until ${formatUtcDateIso(expiryDt)} — unilateral notices (Secs 12 & 13) do not apply; transfer only at contract end or per contract terms.`
+        : 'Active Training Agreement — unilateral notices (Secs 12 & 13) do not apply; transfer only at contract end or per contract terms.',
+      quotaReminderHe,
+      quotaReminderEn
+    };
+  }
+
+  // Minor < 15 years old
+  if (ageAtTarget !== null && ageAtTarget < 15) {
+    const eligibleDate = params.noticeSubmittedDate
+      ? addUtcDays(params.noticeSubmittedDate, 14)
+      : null;
+
+    return {
+      ageAtTarget,
+      isMinor: true,
+      isUnder18: true,
+      trainingAgreementActive: false,
+      trainingAgreementOver3YearsWarning,
+      offSeasonWindow,
+      ruleCode: 'UNDER_15_ANYTIME_14D',
+      canTransferViaUnilateralNotice: true,
+      waitingPeriodDays: 14,
+      eligibleRegistrationDate: eligibleDate,
+      bestMidSeasonMinutesPct,
+      badgeLabelHe: 'מתחת לגיל 15 · המתנה 14 יום מהודעה',
+      badgeLabelEn: 'Under 15 · 14-Day Wait from Notice',
+      timelineSummaryHe: eligibleDate
+        ? `מתחת לגיל 15: רשאית להגיש הודעת עזיבה בדוא"ל להתאחדות ולמועדון בכל עת (בכפוף לחלונות הרישום) ותהיה זכאית לרישום ב-${eligibleDate} (14 ימים ממועד ההודעה).`
+        : 'מתחת לגיל 15: רשאית להגיש הודעת עזיבה בדוא"ל להתאחדות ולמועדון בכל עת (בכפוף לחלונות הרישום). זכאית לרישום במועדון החדש 14 ימים מיום הגשת ההודעה.',
+      timelineSummaryEn: eligibleDate
+        ? `Under 15: can email departure notice to IFA & club anytime (subject to active windows); eligible to register on ${eligibleDate} (14 days after notice).`
+        : 'Under 15: can email departure notice to IFA & club anytime (subject to active windows); eligible to register 14 days after submitting notice.',
+      quotaReminderHe,
+      quotaReminderEn
+    };
+  }
+
+  // Ages 15 to 17
+  const noticeIso = noticeDt ? formatUtcDateIso(noticeDt) : null;
+  const isNoticeInOffSeason =
+    noticeIso !== null &&
+    noticeIso >= offSeasonWindow.startIso &&
+    noticeIso <= offSeasonWindow.endIso;
+
+  if (isNoticeInOffSeason && noticeIso) {
+    const eligibleDate = addUtcDays(noticeIso, 14);
+    return {
+      ageAtTarget,
+      isMinor: true,
+      isUnder18: true,
+      trainingAgreementActive: false,
+      trainingAgreementOver3YearsWarning,
+      offSeasonWindow,
+      ruleCode: 'AGE_15_17_OFFSEASON_14D',
+      canTransferViaUnilateralNotice: true,
+      waitingPeriodDays: 14,
+      eligibleRegistrationDate: eligibleDate,
+      bestMidSeasonMinutesPct,
+      badgeLabelHe: 'גיל 15–17 · הודעה בפגרת הרישום (14 יום)',
+      badgeLabelEn: 'Ages 15–17 · Off-Season Notice (14d Wait)',
+      timelineSummaryHe: `הוגשה הודעה במהלך פגרת הרישום (${offSeasonWindow.startIso} – ${offSeasonWindow.endIso}): זכאית לרישום במועדון החדש ב-${eligibleDate} (לאחר תקופת המתנה של 14 ימים).`,
+      timelineSummaryEn: `Notice submitted during Registration Off-Season (${offSeasonWindow.startIso} – ${offSeasonWindow.endIso}): eligible to register on ${eligibleDate} (14-day waiting period).`,
+      quotaReminderHe,
+      quotaReminderEn
+    };
+  }
+
+  // Mid-Season Exception (<25% minutes in Primary OR Secondary separately, from season start -> start of 2nd half)
+  if (bestMidSeasonMinutesPct !== null && bestMidSeasonMinutesPct < 25) {
+    const eligibleDate = params.secondHalfStartDate
+      ? addUtcDays(params.secondHalfStartDate, 10)
+      : null;
+
+    return {
+      ageAtTarget,
+      isMinor: true,
+      isUnder18: true,
+      trainingAgreementActive: false,
+      trainingAgreementOver3YearsWarning,
+      offSeasonWindow,
+      ruleCode: 'AGE_15_17_MIDSEASON_10D',
+      canTransferViaUnilateralNotice: true,
+      waitingPeriodDays: 10,
+      eligibleRegistrationDate: eligibleDate,
+      bestMidSeasonMinutesPct,
+      badgeLabelHe: `חריג אמצע עונה (<25% דקות) · 10 ימים ממחצית 2`,
+      badgeLabelEn: `Mid-Season <25% Exception · 10d after 2nd Half`,
+      timelineSummaryHe: eligibleDate
+        ? `שיחקה ${bestMidSeasonMinutesPct}% (< 25% בכל קבוצה בנפרד) מפתיחת העונה עד המחצית השנייה: זכאית לרישום במועדון החדש ב-${eligibleDate} (10 ימים מתחילת המחצית השנייה, סעיף 13ג).`
+        : `שיחקה ${bestMidSeasonMinutesPct}% (< 25% בכל קבוצה בנפרד) מפתיחת העונה עד המחצית השנייה: זכאית לרישום במועדון החדש 10 ימים מתחילת המחצית השנייה של העונה (סעיף 13ג).`,
+      timelineSummaryEn: eligibleDate
+        ? `Played ${bestMidSeasonMinutesPct}% (<25% in Primary/Secondary separately) up to 2nd half start: eligible to register on ${eligibleDate} (10 days after 2nd half start).`
+        : `Played ${bestMidSeasonMinutesPct}% (<25% in Primary/Secondary separately) up to 2nd half start: eligible 10 days after start of the 2nd half of the season.`,
+      quotaReminderHe,
+      quotaReminderEn
+    };
+  }
+
+  // Ages 15–17 outside off-season without mid-season exception -> End of Current Playing Season
+  return {
+    ageAtTarget,
+    isMinor: true,
+    isUnder18: true,
+    trainingAgreementActive: false,
+    trainingAgreementOver3YearsWarning,
+    offSeasonWindow,
+    ruleCode: 'AGE_15_17_END_OF_SEASON',
+    canTransferViaUnilateralNotice: true,
+    waitingPeriodDays: null,
+    eligibleRegistrationDate: endOfSeasonOffSeason.startIso,
+    bestMidSeasonMinutesPct,
+    badgeLabelHe: 'גיל 15–17 · זכאית בסיום העונה הנוכחית',
+    badgeLabelEn: 'Ages 15–17 · Eligible End of Season',
+    timelineSummaryHe: `הודעה מחוץ לפגרת הרישום (${offSeasonWindow.startIso} – ${offSeasonWindow.endIso}) וללא חריג דקות (<25%): השחקנית תוכל להירשם במועדון חדש בסיום עונת המשחקים הנוכחית (פתיחת פגרה: ${endOfSeasonOffSeason.startIso}).`,
+    timelineSummaryEn: `Notice outside Registration Off-Season (${offSeasonWindow.startIso} – ${offSeasonWindow.endIso}) without <25% exception: eligible to register at the end of the current playing season (${endOfSeasonOffSeason.startIso}).`,
+    quotaReminderHe,
+    quotaReminderEn
+  };
+}
+
+/**
+ * Derives per-season female training rows (age 12+, >5 months = >152 active non-loan days)
+ * from joinedCurrentClubDate, birthDate, targetDate, and loanPeriods.
+ */
+export function deriveFemaleSeasonsFromClubDates(params: {
+  birthDate: string;
+  joinedCurrentClubDate: string;
+  targetDate: string;
+  loanPeriods?: FemaleLoanPeriod[];
+}): {
+  seasons: FemaleTrainingSeason[];
+  consecutiveNonLoanSeasons: number;
+} {
+  const joinedIso = normalizeJoinedClubDate(params.joinedCurrentClubDate);
+  const joinedDt = joinedIso ? parseUtcDate(joinedIso) : null;
+  const targetDt = parseUtcDate(params.targetDate);
+  const birthDt = parseUtcDate(params.birthDate);
+  if (!joinedDt || !targetDt || !birthDt || joinedDt.getTime() > targetDt.getTime()) {
+    return { seasons: [], consecutiveNonLoanSeasons: 0 };
+  }
+
+  const loanPeriods: LoanPeriod[] = (params.loanPeriods || []).map(lp => ({
+    id: lp.id,
+    startDate: lp.startDate,
+    endDate: lp.endDate
+  }));
+
+  const seasonStartYears = getPlayingSeasonYearRange(joinedDt, targetDt);
+  const seasons: FemaleTrainingSeason[] = [];
+  let trailingConsecutive = 0;
+
+  for (const y of seasonStartYears) {
+    // Active season span ~ Jul 1 (Y) to May 31 (Y+1)
+    const seasonStart = new Date(Date.UTC(y, 6, 1));
+    const seasonEnd = new Date(Date.UTC(y + 1, 4, 31));
+
+    const totalOverlap = computeCalendarDaysInSpan(
+      seasonStart,
+      seasonEnd,
+      joinedIso!,
+      params.targetDate,
+      params.targetDate,
+      []
+    );
+    if (totalOverlap <= 0) continue;
+
+    const activeNonLoanDays = computeCalendarDaysInSpan(
+      seasonStart,
+      seasonEnd,
+      joinedIso!,
+      params.targetDate,
+      params.targetDate,
+      loanPeriods
+    );
+
+    const isLoanSeason = totalOverlap > 0 && activeNonLoanDays === 0;
+    if (isLoanSeason) {
+      // Loan seasons at another club do not count toward consecutive tenure at transferring club
+      trailingConsecutive = 0;
+    } else if (activeNonLoanDays > 0) {
+      trailingConsecutive += 1;
+    }
+
+    const evalDateDt =
+      targetDt.getTime() < new Date(Date.UTC(y + 1, 0, 1)).getTime()
+        ? targetDt
+        : new Date(Date.UTC(y + 1, 0, 1));
+    const evalIso = formatUtcDateIso(evalDateDt);
+    const seasonAge = calculateExactAge(params.birthDate, evalIso);
+    if (seasonAge === null) continue;
+
+    const bracket = mapFemaleSeasonAgeBracket(seasonAge);
+    if (!bracket) continue;
+
+    seasons.push({
+      id: `est-fs-${y}`,
+      seasonLabel: `${y}/${String((y + 1) % 100).padStart(2, '0')}`,
+      ageBracket: bracket,
+      overFiveMonths: !isLoanSeason && activeNonLoanDays > 152,
+      isLoanSeason,
+      participationTier: 'OVER_50'
+    });
+  }
+
+  return {
+    seasons,
+    consecutiveNonLoanSeasons: trailingConsecutive
+  };
 }
 
 export interface FemaleCalculationInput {
@@ -418,21 +1003,45 @@ export interface FemaleCalculationInput {
   birthDate: string;
   transferDate: string;
   exactAgeAtTransfer: number;
+  joinedCurrentClubDate?: string;
+  loanPeriods: FemaleLoanPeriod[];
+  isLoanClubOnly: boolean;
+
+  // Transfer timing & trigger
+  transferTrigger: FemaleTransferTrigger;
+  hasTrainingAgreement: boolean;
+  trainingAgreementStartDate?: string;
+  trainingAgreementExpiryDate?: string;
+  noticeSubmittedDate?: string;
+  secondHalfStartDate?: string;
+
   receivingLeagueTier: WomenLeagueTier;
-  // Articles 22 & 23 checks
+
+  // Step A checks
   twoConsecutiveSeasons: boolean;
-  minimumMinutesMet: boolean;
-  isFinishingWrittenContract: boolean;
-  article22eAge24FirstTransfer: boolean;
+  clubLacksMinutesRecords: boolean;
+  primaryTeamMinutesPct: number;
+  secondaryTeamMinutesPct?: number;
+  primaryTeamAppearancesPct?: number;
+  secondaryTeamAppearancesPct?: number;
+  // Mid-season exception for Minors 15-17 (Sec 13c)
+  midSeasonPrimaryMinutesPct?: number;
+  midSeasonSecondaryMinutesPct?: number;
+
   // Training seasons
   seasons: FemaleTrainingSeason[];
-  // Bonuses & CPI
+
+  // Modifiers & CPI
   isAcademySquad: boolean;
-  nationalTeamTier: FemaleNationalTeamTier;
+  seniorNtMatchesLast2Yrs: number;
+  seniorNtMatchesCareer: number;
+  youthNtMatchesLast2Yrs: number;
+  nationalTeamTier?: FemaleNationalTeamTier;
   cpiAdjustmentPct: number;
 }
 
 export interface FemaleBreakdownRow extends FemaleTrainingSeason {
+  effectiveTier: FemaleParticipationTier;
   baseTariff: number;
   seasonSubtotal: number;
 }
@@ -441,11 +1050,17 @@ export interface FemaleCalculationResult {
   isEligible: boolean;
   disqualificationReasons: string[];
   ageAtTransfer: number | null;
+  isMinor: boolean;
+  minorEligibility: FemaleMinorTransferEligibilityResult;
+  bestPlayingTimePct: number | null;
+  requiredPlayingTimePct: number;
   rows: FemaleBreakdownRow[];
   sumOfSeasonBaseAmounts: number;
   ageOver24Multiplier: number;
   afterAge24Multiplier: number;
   nationalTeamBonusPct: number;
+  nationalTeamBonusTier: FemaleNationalTeamTier;
+  nationalTeamReasonHe: string;
   nationalTeamBonusAmount: number;
   academyBonusAmount: number;
   subtotalBeforeCpi: number;
@@ -464,55 +1079,106 @@ export function calculateFemaleTrainingCompensation(
       ? Math.floor(input.exactAgeAtTransfer)
       : null;
 
+  const isMinor = ageAtTransfer !== null && ageAtTransfer < 17;
+
+  const minorEligibility = evaluateFemaleMinorTransferEligibility({
+    birthDate: input.ageInputMode === 'dob' ? input.birthDate : undefined,
+    exactAge: ageAtTransfer ?? input.exactAgeAtTransfer,
+    targetDate: input.transferDate,
+    hasTrainingAgreement: input.hasTrainingAgreement,
+    trainingAgreementStartDate: input.trainingAgreementStartDate,
+    trainingAgreementExpiryDate: input.trainingAgreementExpiryDate,
+    noticeSubmittedDate: input.noticeSubmittedDate,
+    secondHalfStartDate: input.secondHalfStartDate,
+    midSeasonPrimaryMinutesPct: input.midSeasonPrimaryMinutesPct,
+    midSeasonSecondaryMinutesPct: input.midSeasonSecondaryMinutesPct
+  });
+
   const disqualificationReasons: string[] = [];
 
+  // Step A (5): Loan-only club
+  if (input.isLoanClubOnly) {
+    disqualificationReasons.push(
+      'מועדון השאלה: מועדון שבו השחקנית הייתה רשומה בהשאלה בלבד אינו זכאי לדמי השבחה (0 ₪).'
+    );
+  }
+
+  // Step A (1): Qualifying transfer trigger check
+  if (input.transferTrigger === 'CLUB_FAILED_RENEWAL') {
+    disqualificationReasons.push(
+      'פטור: המועדון לא חידש את רישום השחקנית במועד או ביטל את רישומה — פטור מלא מדמי השבחה (0 ₪).'
+    );
+  } else if (input.transferTrigger === 'OTHER_EXEMPT') {
+    disqualificationReasons.push(
+      'פטור: ההעברה אינה נובעת מסיום הסכם הכשרה/בוגרות, הודעת עזיבה חד-צדדית (סעיפים 12–13), חוק הספורט או פירוק מועדון (0 ₪).'
+    );
+  } else if (
+    input.transferTrigger === 'UNILATERAL_NOTICE' &&
+    isMinor &&
+    minorEligibility.trainingAgreementActive
+  ) {
+    disqualificationReasons.push(
+      'הסכם הכשרה בתוקף: הודעת עזיבה חד-צדדית אינה חלה כל עוד קיים הסכם הכשרה בתוקף (ניתן להעביר רק בסיום ההסכם או לפי תנאיו).'
+    );
+  }
+
+  // Step A (2): Under Age 12
   if (ageAtTransfer !== null && ageAtTransfer < 12) {
     disqualificationReasons.push(
       'סעיף 23(א): השחקנית מתחת לגיל 12 במועד ההעברה — אין זכאות לדמי השבחה (0 ₪).'
     );
   }
-  if (
-    ageAtTransfer !== null &&
-    ageAtTransfer >= 30 &&
-    input.receivingLeagueTier !== 'TOP'
-  ) {
-    disqualificationReasons.push(
-      'סעיף 23(ב): שחקנית בת 30 ומעלה העוברת לקבוצה שאינה בליגת הנשים הבכירה פטורה מדמי השבחה (0 ₪).'
-    );
-  }
+
+  // Step A (3): Tenure < 2 Consecutive Seasons (excluding loan seasons)
   if (!input.twoConsecutiveSeasons) {
     disqualificationReasons.push(
-      'סעיף 23(ג): השחקנית לא הייתה רשומה בקבוצה המעבירה לפחות שתי עונות משחק רצופות.'
+      'סעיף 23(ג): השחקנית הייתה רשומה במועדון המעביר פחות מ-2 עונות משחק רצופות (לא כולל עונות השאלה) — 0 ₪.'
     );
   }
-  if (!input.minimumMinutesMet) {
-    const minutesRule =
-      ageAtTransfer !== null && ageAtTransfer < 17
-        ? 'לפחות 25% מדקות המשחק ב-30 המשחקים הרשמיים האחרונים (סעיף 23(ד))'
-        : 'לפחות 20% מדקות המשחק בשתי העונות הרצופות שקדמו להעברה (סעיף 23(ה))';
-    disqualificationReasons.push(
-      `סעיף 23(ד)-(ה): השחקנית לא עמדה ברף דקות המשחק המינימלי הנדרש (${minutesRule}).`
-    );
-  }
-  if (
-    ageAtTransfer !== null &&
-    ageAtTransfer >= 17 &&
-    !input.isFinishingWrittenContract &&
-    (!input.article22eAge24FirstTransfer || ageAtTransfer < 24)
-  ) {
-    disqualificationReasons.push(
-      'סעיף 22(ה): שחקנית מגיל 17 ומעלה שאינה מסיימת חוזה כתוב מזכה בדמי השבחה רק אם היא בת 24 לפחות ועוברת לראשונה מהמועדון שבו שיחקה במרבית שנותיה.'
-    );
+
+  // Step A (4): Low Playing Time Exemption (evaluated SEPARATELY per Primary/Secondary team)
+  const requiredPlayingTimePct = isMinor ? 25 : 20;
+  const bestPlayingTimePct = input.clubLacksMinutesRecords
+    ? getSeparateBestTeamPct(input.primaryTeamAppearancesPct, input.secondaryTeamAppearancesPct)
+    : getSeparateBestTeamPct(input.primaryTeamMinutesPct, input.secondaryTeamMinutesPct);
+
+  const effectivePctForCheck = bestPlayingTimePct ?? 0;
+  if (effectivePctForCheck < requiredPlayingTimePct) {
+    if (isMinor) {
+      const metricLabel = input.clubLacksMinutesRecords
+        ? '% השתתפות במשחקים רשמיים (בהעדר נתוני דקות בהתאחדות)'
+        : '% מדקות המשחק הרשמיות (ליגה + גביע המדינה)';
+      disqualificationReasons.push(
+        `סעיף 23(ד): שחקנית קטינה (<17) ששיחקה פחות מ-25% (${effectivePctForCheck}%) ב-${metricLabel} ב-30 המשחקים האחרונים בכל אחת מהקבוצות בנפרד (ראשית/משנית) — פטור מתשלום (0 ₪).`
+      );
+    } else {
+      const metricLabel = input.clubLacksMinutesRecords
+        ? '% השתתפות במשחקים רשמיים'
+        : '% מדקות המשחק';
+      disqualificationReasons.push(
+        `סעיף 23(ה): שחקנית בוגרת (17+) ששיחקה פחות מ-20% (${effectivePctForCheck}%) ב-${metricLabel} בשתי העונות הרצופות שקדמו להעברה בכל אחת מהקבוצות בנפרד — פטור מתשלום (0 ₪).`
+      );
+    }
   }
 
   const isEligible = disqualificationReasons.length === 0;
 
+  // Step B: Calculate Base Compensation per Full Training Season (>5 months, non-loan, age 12+)
   const rows: FemaleBreakdownRow[] = input.seasons.map(season => {
-    const baseTariff = FEMALE_SEASON_TARIFFS[season.ageBracket][season.participationTier];
-    const seasonSubtotal =
-      isEligible && season.overFiveMonths ? baseTariff : 0;
+    const normalizedBracket = normalizeFemaleAgeBracket(season.ageBracket);
+    const derivedTier = deriveParticipationTierFromPercentages(
+      season.primaryTeamAppearancePct,
+      season.secondaryTeamAppearancePct
+    );
+    const effectiveTier = derivedTier ?? season.participationTier;
+    const baseTariff = FEMALE_SEASON_TARIFFS[normalizedBracket][effectiveTier];
+    const seasonEligible = isEligible && season.overFiveMonths && !season.isLoanSeason;
+    const seasonSubtotal = seasonEligible ? baseTariff : 0;
+
     return {
       ...season,
+      ageBracket: normalizedBracket,
+      effectiveTier,
       baseTariff,
       seasonSubtotal
     };
@@ -522,7 +1188,7 @@ export function calculateFemaleTrainingCompensation(
     ? rows.reduce((sum, r) => sum + r.seasonSubtotal, 0)
     : 0;
 
-  // First Addendum Section 2: If player is over 24 years old on transfer date
+  // Step C (1): Over Age 24 Club Tier Multiplier
   const isOver24 = ageAtTransfer !== null && ageAtTransfer > 24;
   const ageOver24Multiplier = isOver24
     ? FEMALE_OVER_24_MULTIPLIER[input.receivingLeagueTier]
@@ -530,14 +1196,19 @@ export function calculateFemaleTrainingCompensation(
 
   const afterAge24Multiplier = Math.round(sumOfSeasonBaseAmounts * ageOver24Multiplier);
 
-  const ntOption =
-    FEMALE_NATIONAL_TEAM_OPTIONS.find(o => o.value === input.nationalTeamTier) ||
-    FEMALE_NATIONAL_TEAM_OPTIONS[0];
-  const nationalTeamBonusPct = ntOption.bonusPct;
+  // Step C (2): National Team Bonus (non-cumulative, highest qualifying only)
+  const ntEval = evaluateFemaleNationalTeamBonus({
+    seniorNtMatchesLast2Yrs: input.seniorNtMatchesLast2Yrs,
+    seniorNtMatchesCareer: input.seniorNtMatchesCareer,
+    youthNtMatchesLast2Yrs: input.youthNtMatchesLast2Yrs,
+    fallbackTier: input.nationalTeamTier
+  });
+  const nationalTeamBonusPct = ntEval.bonusPct;
   const nationalTeamBonusAmount = Math.round(
     afterAge24Multiplier * (nationalTeamBonusPct / 100)
   );
 
+  // Step C (3): IFA Football Academy Flat Addition (+10,000 ILS)
   const academyBonusAmount = isEligible && input.isAcademySquad ? 10000 : 0;
 
   const subtotalBeforeCpi =
@@ -556,11 +1227,17 @@ export function calculateFemaleTrainingCompensation(
     isEligible,
     disqualificationReasons,
     ageAtTransfer,
+    isMinor,
+    minorEligibility,
+    bestPlayingTimePct,
+    requiredPlayingTimePct,
     rows,
     sumOfSeasonBaseAmounts,
     ageOver24Multiplier,
     afterAge24Multiplier,
     nationalTeamBonusPct,
+    nationalTeamBonusTier: ntEval.tier,
+    nationalTeamReasonHe: ntEval.reasonHe,
     nationalTeamBonusAmount,
     academyBonusAmount,
     subtotalBeforeCpi,
@@ -575,42 +1252,67 @@ export function buildFemaleSummaryText(
   result: FemaleCalculationResult
 ): string {
   const lines: string[] = [];
-  lines.push('=== סיכום חישוב דמי השבחה (בנות - כדורגל נשים) ===');
+  lines.push('=== סיכום חישוב דמי השבחה (בנות — תקנון כדורגל נשים, ספטמבר 2026) ===');
   lines.push(`ליגת הקבוצה הקולטת: ${WOMEN_LEAGUE_LABELS[input.receivingLeagueTier]}`);
-  lines.push(`גיל במועד ההעברה: ${result.ageAtTransfer ?? 'לא ידוע'} | תאריך העברה: ${input.transferDate}`);
+  const triggerOpt = FEMALE_TRANSFER_TRIGGER_OPTIONS.find(o => o.value === input.transferTrigger);
+  if (triggerOpt) {
+    lines.push(`עילת ההעברה: ${triggerOpt.labelHe}`);
+  }
+  lines.push(
+    `גיל במועד ההעברה: ${result.ageAtTransfer ?? 'לא ידוע'} (${result.isMinor ? 'קטינה <17' : 'בוגרת 17+'}) | תאריך העברה: ${input.transferDate}`
+  );
+
+  if (result.isMinor) {
+    lines.push('');
+    lines.push('--- זכאות ולוחות זמנים להעברת קטינה (<17) ---');
+    lines.push(`סטטוס: ${result.minorEligibility.badgeLabelHe}`);
+    lines.push(result.minorEligibility.timelineSummaryHe);
+    lines.push(result.minorEligibility.quotaReminderHe);
+  }
+
   lines.push('');
 
   if (!result.isEligible) {
-    lines.push('סטטוס זכאות: לא זכאית לדמי השבחה (0 ₪)');
+    lines.push('סטטוס דמי השבחה: פטור מתשלום / לא זכאית (0 ₪)');
     result.disqualificationReasons.forEach(r => lines.push(`• ${r}`));
   } else {
-    lines.push('פירוט לפי עונות אימון:');
+    lines.push('פירוט לפי עונות אימון (החל מגיל 12, ללא עונות השאלה):');
     result.rows.forEach(r => {
+      const loanNote = r.isLoanSeason ? ' [השאלה — מוחרג]' : '';
       lines.push(
-        `• עונה ${r.seasonLabel || '-'} | גיל ${r.ageBracket} | מעל 5 חודשים: ${r.overFiveMonths ? 'כן' : 'לא'} | השתתפות: ${FEMALE_PARTICIPATION_LABELS[r.participationTier]} | סכום: ${formatIls(r.seasonSubtotal)}`
+        `• עונה ${r.seasonLabel || '-'} | ${FEMALE_AGE_BRACKET_LABELS[r.ageBracket]} | מעל 5 חודשים: ${r.overFiveMonths ? 'כן' : 'לא'}${loanNote} | השתתפות: ${FEMALE_PARTICIPATION_LABELS[r.effectiveTier]} | סכום: ${formatIls(r.seasonSubtotal)}`
       );
     });
     lines.push('');
     lines.push(`סכום בסיס מצטבר מעונות: ${formatIls(result.sumOfSeasonBaseAmounts)}`);
-    lines.push(`מקדם ליגה מעל גיל 24: ${Math.round(result.ageOver24Multiplier * 100)}% (${formatIls(result.afterAge24Multiplier)})`);
+    lines.push(
+      `מקדם ליגה (שחקנית מעל גיל 24): ${Math.round(result.ageOver24Multiplier * 100)}% (${formatIls(result.afterAge24Multiplier)})`
+    );
     if (result.nationalTeamBonusPct > 0) {
-      lines.push(`תוספת נבחרת (+${result.nationalTeamBonusPct}%): ${formatIls(result.nationalTeamBonusAmount)}`);
+      lines.push(
+        `תוספת נבחרת ישראל (+${result.nationalTeamBonusPct}% — לא מצטבר): ${formatIls(result.nationalTeamBonusAmount)}`
+      );
     }
     if (result.academyBonusAmount > 0) {
-      lines.push(`תוספת סגל אקדמיית ההתאחדות (סעיף 31(ב)): ${formatIls(result.academyBonusAmount)}`);
+      lines.push(
+        `תוספת סגל אקדמיית ההתאחדות (סעיף 31(ב)): +${formatIls(result.academyBonusAmount)}`
+      );
     }
     if (result.cpiAdjustmentPct !== 0) {
-      lines.push(`התאמת מדד שנתית (${result.cpiAdjustmentPct}%): ${formatIls(result.cpiAdjustmentAmount)}`);
+      lines.push(
+        `התאמת מדד (${result.cpiAdjustmentPct}%): ${formatIls(result.cpiAdjustmentAmount)}`
+      );
     }
   }
 
   lines.push('');
   lines.push(`סכום פיצוי סופי לתשלום: ${formatIls(result.finalCompensation)}`);
+  lines.push('הערה משפטית: חובת התשלום חלה על הקבוצה הקולטת בלבד, ואי-תשלום דמי ההשבחה אינו מהווה תנאי מוקדם לרישום ההעברה.');
   return lines.join('\n');
 }
 
 // =====================================================================
-// ROSTER PLAYER CARD ESTIMATOR (Reuses Female & Male Engines Above)
+// ROSTER PLAYER CARD ESTIMATOR (Reuses Female Sept 2026 & Male Engines Above)
 // =====================================================================
 
 export const FEMALE_CPI_STORAGE_KEY = 'aura_female_cpi_pct_v1';
@@ -631,12 +1333,12 @@ export function getDefaultNextTransferWindowDate(): string {
   const month = now.getUTCMonth() + 1; // 1..12
   const day = now.getUTCDate();
 
-  // Standard winter window (~Jan 1) and summer window (~Jun 15)
+  // Standard winter window (~Jan 1) and summer Registration Off-Season (June 1 – July 15)
   if (month === 1 && day === 1) {
     return `${year}-01-01`;
   }
   if (month < 6 || (month === 6 && day <= 15)) {
-    return `${year}-06-15`;
+    return getAdjustedRegistrationOffSeason(year).startIso;
   }
   return `${year + 1}-01-01`;
 }
@@ -668,14 +1370,6 @@ function getPlayingSeasonYearRange(joinedDate: Date, targetDate: Date): number[]
   return years;
 }
 
-function mapFemaleSeasonAgeBracket(age: number): FemaleAgeBracket | null {
-  if (age < 12) return null;
-  if (age < 15) return '12-15';
-  if (age <= 17) return '15-17';
-  if (age <= 28) return '18-28';
-  return '28+';
-}
-
 export interface PlayerCompensationEstimate {
   status: 'calculated' | 'missing_joined_date' | 'missing_birthdate';
   amountIls: number;
@@ -684,11 +1378,12 @@ export interface PlayerCompensationEstimate {
   reason?: string;
   targetDate: string;
   seasonsCount?: number;
+  minorEligibility?: FemaleMinorTransferEligibilityResult;
 }
 
 /**
- * Estimates training compensation due at targetWindowDate directly via the existing
- * calculateFemaleTrainingCompensation / calculateMaleTrainingCompensation engine.
+ * Estimates training compensation due at targetWindowDate directly via the
+ * Sept 2026 calculateFemaleTrainingCompensation / calculateMaleTrainingCompensation engines.
  */
 export function estimatePlayerTrainingCompensation(
   player: Player,
@@ -701,15 +1396,22 @@ export function estimatePlayerTrainingCompensation(
   const safeTargetDate = targetDt ? targetWindowDate : getDefaultNextTransferWindowDate();
   const effectiveTargetDt = parseUtcDate(safeTargetDate)!;
 
+  const regData = player.femaleRegData;
+  const hasManualFemaleSeasons =
+    rosterType === 'female' && Array.isArray(regData?.seasonHistory) && regData.seasonHistory.length > 0;
+
   const joinedIso = normalizeJoinedClubDate(player.joinedCurrentClubDate);
   const joinedDt = joinedIso ? parseUtcDate(joinedIso) : null;
+
   if (!joinedIso || !joinedDt) {
-    return {
-      status: 'missing_joined_date',
-      amountIls: 0,
-      isEligible: false,
-      targetDate: safeTargetDate
-    };
+    if (!hasManualFemaleSeasons) {
+      return {
+        status: 'missing_joined_date',
+        amountIls: 0,
+        isEligible: false,
+        targetDate: safeTargetDate
+      };
+    }
   }
 
   const birthDt = parseUtcDate(player.birthDate);
@@ -722,7 +1424,7 @@ export function estimatePlayerTrainingCompensation(
     };
   }
 
-  if (joinedDt.getTime() > effectiveTargetDt.getTime()) {
+  if (joinedDt && joinedDt.getTime() > effectiveTargetDt.getTime() && !hasManualFemaleSeasons) {
     return {
       status: 'calculated',
       amountIls: 0,
@@ -731,62 +1433,64 @@ export function estimatePlayerTrainingCompensation(
     };
   }
 
-  const seasonStartYears = getPlayingSeasonYearRange(joinedDt, effectiveTargetDt);
-
   if (rosterType === 'female') {
-    const seasons: FemaleTrainingSeason[] = [];
-    for (const y of seasonStartYears) {
-      // IFA season active competition span (~Jul 1 Y to May 31 Y+1)
-      const seasonStart = new Date(Date.UTC(y, 6, 1));
-      const seasonEnd = new Date(Date.UTC(y + 1, 4, 31));
-      const overlapStart = Math.max(joinedDt.getTime(), seasonStart.getTime());
-      const overlapEnd = Math.min(effectiveTargetDt.getTime(), seasonEnd.getTime());
-      const overlapDays =
-        overlapEnd >= overlapStart ? Math.floor((overlapEnd - overlapStart) / MS_PER_DAY) + 1 : 0;
+    const derived = joinedIso
+      ? deriveFemaleSeasonsFromClubDates({
+          birthDate: player.birthDate,
+          joinedCurrentClubDate: joinedIso,
+          targetDate: safeTargetDate,
+          loanPeriods: regData?.loanPeriods
+        })
+      : { seasons: [], consecutiveNonLoanSeasons: 0 };
 
-      if (overlapDays <= 0) continue;
+    const seasons: FemaleTrainingSeason[] = hasManualFemaleSeasons
+      ? regData!.seasonHistory!
+      : derived.seasons;
 
-      // Evaluate player age during the season (as of Jan 1 of Y+1 or target date if earlier)
-      const evalDateDt =
-        effectiveTargetDt.getTime() < new Date(Date.UTC(y + 1, 0, 1)).getTime()
-          ? effectiveTargetDt
-          : new Date(Date.UTC(y + 1, 0, 1));
-      const evalIso = evalDateDt.toISOString().split('T')[0];
-      const seasonAge = calculateExactAge(player.birthDate, evalIso);
-      if (seasonAge === null) continue;
+    const qualifyingNonLoanSeasons = seasons.filter(s => s.overFiveMonths && !s.isLoanSeason).length;
+    const totalNonLoanRegisteredSeasons = hasManualFemaleSeasons
+      ? seasons.filter(s => !s.isLoanSeason).length
+      : derived.consecutiveNonLoanSeasons;
 
-      const bracket = mapFemaleSeasonAgeBracket(seasonAge);
-      if (!bracket) continue;
-
-      // More than 5 months (~152 days) in the season
-      const overFiveMonths = overlapDays > 152;
-
-      seasons.push({
-        id: `est-fs-${y}`,
-        seasonLabel: `${y}/${String((y + 1) % 100).padStart(2, '0')}`,
-        ageBracket: bracket,
-        overFiveMonths,
-        // Requirement: assume player participates in >= 50% of official match minutes
-        participationTier: 'OVER_50'
-      });
-    }
-
-    const qualifyingSeasonsCount = seasons.filter(s => s.overFiveMonths).length;
     const cpiPct = femaleCpiPct !== undefined ? femaleCpiPct : getSavedFemaleCpiPct();
+
+    const hasMinutesData =
+      regData?.primaryTeamMinutesPct !== undefined ||
+      regData?.secondaryTeamMinutesPct !== undefined;
+    const hasAppData =
+      regData?.primaryTeamAppearancesPct !== undefined ||
+      regData?.secondaryTeamAppearancesPct !== undefined;
 
     const femaleInput: FemaleCalculationInput = {
       ageInputMode: 'dob',
       birthDate: player.birthDate,
       transferDate: safeTargetDate,
       exactAgeAtTransfer: player.age,
-      receivingLeagueTier: 'TOP',
-      twoConsecutiveSeasons: qualifyingSeasonsCount >= 2,
-      minimumMinutesMet: true, // >= 50% threshold satisfied
-      isFinishingWrittenContract: true,
-      article22eAge24FirstTransfer: true,
+      joinedCurrentClubDate: joinedIso || undefined,
+      loanPeriods: regData?.loanPeriods || [],
+      isLoanClubOnly: Boolean(regData?.isLoanClubOnly),
+      transferTrigger:
+        regData?.transferTrigger ||
+        (regData?.hasTrainingAgreement ? 'END_OF_TRAINING_AGREEMENT' : 'UNILATERAL_NOTICE'),
+      hasTrainingAgreement: Boolean(regData?.hasTrainingAgreement),
+      trainingAgreementStartDate: regData?.trainingAgreementStartDate,
+      trainingAgreementExpiryDate: regData?.trainingAgreementExpiryDate,
+      noticeSubmittedDate: regData?.noticeSubmittedDate,
+      secondHalfStartDate: regData?.secondHalfStartDate,
+      receivingLeagueTier: regData?.destinationLeagueTier || 'TOP',
+      twoConsecutiveSeasons: totalNonLoanRegisteredSeasons >= 2,
+      clubLacksMinutesRecords: Boolean(regData?.clubLacksMinutesRecords),
+      primaryTeamMinutesPct: hasMinutesData ? (regData?.primaryTeamMinutesPct ?? 0) : 100,
+      secondaryTeamMinutesPct: hasMinutesData ? regData?.secondaryTeamMinutesPct : undefined,
+      primaryTeamAppearancesPct: hasAppData ? (regData?.primaryTeamAppearancesPct ?? 0) : 100,
+      secondaryTeamAppearancesPct: hasAppData ? regData?.secondaryTeamAppearancesPct : undefined,
+      midSeasonPrimaryMinutesPct: regData?.midSeasonPrimaryMinutesPct,
+      midSeasonSecondaryMinutesPct: regData?.midSeasonSecondaryMinutesPct,
       seasons,
-      isAcademySquad: false,
-      nationalTeamTier: 'NONE',
+      isAcademySquad: Boolean(regData?.isAcademySquad),
+      seniorNtMatchesLast2Yrs: regData?.seniorNtMatchesLast2Yrs ?? 0,
+      seniorNtMatchesCareer: regData?.seniorNtMatchesCareer ?? 0,
+      youthNtMatchesLast2Yrs: regData?.youthNtMatchesLast2Yrs ?? 0,
       cpiAdjustmentPct: cpiPct
     };
 
@@ -797,7 +1501,8 @@ export function estimatePlayerTrainingCompensation(
       isEligible: res.isEligible,
       reason: res.disqualificationReasons[0],
       targetDate: safeTargetDate,
-      seasonsCount: qualifyingSeasonsCount
+      seasonsCount: qualifyingNonLoanSeasons,
+      minorEligibility: res.minorEligibility
     };
   }
 
@@ -805,12 +1510,12 @@ export function estimatePlayerTrainingCompensation(
   // Target transfer destination = Category 1; output FULL GROSS amount with zero deductions
   const activeClubs = clubs ?? loadIfaClubs();
   const transferringCategory = lookupClubCategory(player.clubName, activeClubs);
+  const seasonStartYears = getPlayingSeasonYearRange(joinedDt!, effectiveTargetDt);
 
-  // Count distinct playing seasons where player was registered in current club
   const registeredSeasons = seasonStartYears.filter(y => {
     const sStart = Date.UTC(y, 6, 1);
     const sEnd = Date.UTC(y + 1, 5, 30);
-    return Math.min(effectiveTargetDt.getTime(), sEnd) >= Math.max(joinedDt.getTime(), sStart);
+    return Math.min(effectiveTargetDt.getTime(), sEnd) >= Math.max(joinedDt!.getTime(), sStart);
   }).length;
 
   const maleInput: MaleCalculationInput = {
@@ -826,7 +1531,7 @@ export function estimatePlayerTrainingCompensation(
     playedAtLeast25PctMinutes: true,
     cancelledOrWaivedInWriting: false,
     periodInputMode: 'dates',
-    registrationStartDate: joinedIso,
+    registrationStartDate: joinedIso!,
     registrationEndDate: safeTargetDate,
     loanPeriods: [],
     yearData: {
@@ -842,7 +1547,7 @@ export function estimatePlayerTrainingCompensation(
   const res = calculateMaleTrainingCompensation(maleInput);
   return {
     status: 'calculated',
-    amountIls: res.totalGrossBeforeFees, // Unreduced gross sum (no membership fees or solidarity reductions)
+    amountIls: res.totalGrossBeforeFees,
     governingCategory: res.governingCategory,
     isEligible: res.isEligible,
     reason: res.disqualificationReasons[0],
@@ -850,4 +1555,3 @@ export function estimatePlayerTrainingCompensation(
     seasonsCount: registeredSeasons
   };
 }
-
