@@ -34,9 +34,21 @@ import { Player, Language } from '../types/player';
 import {
   MALE_TRAINING_AGES,
   MALE_ANNUAL_TARIFFS,
+  MALE_CUMULATIVE_MAX,
+  MALE_TRANSFER_TRIGGER_OPTIONS,
+  MALE_CPI_STORAGE_KEY,
+  FEMALE_CPI_STORAGE_KEY,
+  getSavedMaleCpiPct,
+  getSavedFemaleCpiPct,
+  getMaleTariffCategoryLabelHe,
+  getCalendarYearDays,
+  normalizeJoinedClubDate,
   TrainingAgeMale,
   LoanPeriod,
   MaleCalculationInput,
+  MaleTransferTrigger,
+  MaleTariffCategory,
+  MaleYearSettings,
   FemaleCalculationInput,
   FemaleTrainingSeason,
   FemaleAgeBracket,
@@ -64,13 +76,16 @@ import { ClubSearchSelect } from './ClubSearchSelect';
 import { ClubDatabaseModal } from './ClubDatabaseModal';
 import { FemaleMinorEligibilityCard } from './FemaleMinorEligibilityCard';
 
-const CPI_STORAGE_KEY = 'aura_female_cpi_pct_v1';
-
 const getTodayIso = () => new Date().toISOString().split('T')[0];
 
-const createDefaultMaleInput = (clubs: IfaClub[]): MaleCalculationInput => {
+const createDefaultMaleInput = (
+  clubs: IfaClub[],
+  savedMaleCpi: number,
+  defaultTransferDate?: string
+): MaleCalculationInput => {
   const transferringName = 'הפועל רעננה';
   const receivingName = 'מכבי תל אביב';
+  const tDate = defaultTransferDate || getTodayIso();
   return {
     transferringClubName: transferringName,
     transferringCategory: lookupClubCategory(transferringName, clubs),
@@ -79,21 +94,34 @@ const createDefaultMaleInput = (clubs: IfaClub[]): MaleCalculationInput => {
     ageInputMode: 'dob',
     birthDate: '2010-03-15',
     exactAgeAtTransfer: 16,
-    transferDate: getTodayIso(),
+    transferDate: tDate,
+    transferTrigger: 'UNILATERAL_NOTICE',
+    isLoanClubOnly: false,
     twoConsecutiveSeasons: true,
     playedAtLeast25PctMinutes: true,
+    useMinutesPercentages: false,
+    clubLacksMinutesRecords: false,
+    primaryTeamMinutesPct: 60,
+    secondaryTeamMinutesPct: undefined,
+    primaryTeamAppearancesPct: 70,
+    secondaryTeamAppearancesPct: undefined,
     cancelledOrWaivedInWriting: false,
     periodInputMode: 'dates',
     registrationStartDate: '2022-09-01',
-    registrationEndDate: getTodayIso(),
+    registrationEndDate: tDate,
     loanPeriods: [],
+    cpiAdjustmentPct: savedMaleCpi,
+    hasSubsequentTransferWithin10Months: false,
+    subsequentTransferDate: '',
+    additionalClubName: 'מכבי חיפה',
+    additionalClubCategory: lookupClubCategory('מכבי חיפה', clubs),
     yearData: {
-      12: { manualDays: 120, membershipFee: 0 },
-      13: { manualDays: 365, membershipFee: 0 },
-      14: { manualDays: 365, membershipFee: 0 },
-      15: { manualDays: 365, membershipFee: 0 },
-      16: { manualDays: 180, membershipFee: 0 },
-      17: { manualDays: 0, membershipFee: 0 }
+      12: { manualDays: 120, membershipFee: 0, under50PctMinutes: false, isAcademyYear: false },
+      13: { manualDays: 365, membershipFee: 0, under50PctMinutes: false, isAcademyYear: false },
+      14: { manualDays: 366, membershipFee: 0, under50PctMinutes: false, isAcademyYear: false },
+      15: { manualDays: 365, membershipFee: 0, under50PctMinutes: false, isAcademyYear: false },
+      16: { manualDays: 180, membershipFee: 0, under50PctMinutes: false, isAcademyYear: false },
+      17: { manualDays: 0, membershipFee: 0, under50PctMinutes: false, isAcademyYear: false }
     }
   };
 };
@@ -160,12 +188,14 @@ const createDefaultFemaleInput = (
 
 interface TrainingCompensationViewProps {
   femalePlayers?: Player[];
+  malePlayers?: Player[];
   defaultTransferDate?: string;
   language?: Language;
 }
 
 export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> = ({
   femalePlayers = [],
+  malePlayers = [],
   defaultTransferDate,
   language = 'he'
 }) => {
@@ -173,28 +203,25 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
   const [clubs, setClubs] = useState<IfaClub[]>(() => loadIfaClubs());
   const [isClubModalOpen, setIsClubModalOpen] = useState(false);
   const [selectedFemalePlayerId, setSelectedFemalePlayerId] = useState<string>('');
+  const [selectedMalePlayerId, setSelectedMalePlayerId] = useState<string>('');
 
   // Manual overrides for clubs (null = automatic lookup)
   const [transferringCatOverride, setTransferringCatOverride] = useState<ClubCategory | null>(null);
   const [receivingCatOverride, setReceivingCatOverride] = useState<ClubCategory | null>(null);
+  const [additionalCatOverride, setAdditionalCatOverride] = useState<ClubCategory | null>(null);
+
+  // CPI settings (June 1 annual indexation)
+  const [savedMaleCpiPct, setSavedMaleCpiPct] = useState<number>(() => getSavedMaleCpiPct());
+  const [savedCpiPct, setSavedCpiPct] = useState<number>(() => getSavedFemaleCpiPct());
 
   // Track 1: Male Input State
   const [maleInput, setMaleInput] = useState<MaleCalculationInput>(() =>
-    createDefaultMaleInput(loadIfaClubs())
+    createDefaultMaleInput(loadIfaClubs(), getSavedMaleCpiPct(), defaultTransferDate)
   );
 
-  // Track 2: Female Input State + CPI setting
-  const [savedCpiPct, setSavedCpiPct] = useState<number>(() => {
-    try {
-      const raw = localStorage.getItem(CPI_STORAGE_KEY);
-      const num = raw ? Number(raw) : 0;
-      return Number.isFinite(num) ? num : 0;
-    } catch {
-      return 0;
-    }
-  });
+  // Track 2: Female Input State
   const [femaleInput, setFemaleInput] = useState<FemaleCalculationInput>(() =>
-    createDefaultFemaleInput(savedCpiPct, defaultTransferDate)
+    createDefaultFemaleInput(getSavedFemaleCpiPct(), defaultTransferDate)
   );
 
   const [showAdminCpiPanel, setShowAdminCpiPanel] = useState(false);
@@ -208,12 +235,18 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
       transferringCatOverride ?? lookupClubCategory(maleInput.transferringClubName, clubs);
     const rCat =
       receivingCatOverride ?? lookupClubCategory(maleInput.receivingClubName, clubs);
+    const aCat =
+      additionalCatOverride ??
+      (maleInput.additionalClubName
+        ? lookupClubCategory(maleInput.additionalClubName, clubs)
+        : maleInput.additionalClubCategory);
     return {
       ...maleInput,
       transferringCategory: tCat,
-      receivingCategory: rCat
+      receivingCategory: rCat,
+      additionalClubCategory: aCat
     };
-  }, [maleInput, transferringCatOverride, receivingCatOverride, clubs]);
+  }, [maleInput, transferringCatOverride, receivingCatOverride, additionalCatOverride, clubs]);
 
   const maleResult = useMemo(
     () => calculateMaleTrainingCompensation(effectiveMaleInput),
@@ -237,9 +270,11 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
 
   const handleResetCurrentTrack = () => {
     if (track === 'male') {
+      setSelectedMalePlayerId('');
       setTransferringCatOverride(null);
       setReceivingCatOverride(null);
-      setMaleInput(createDefaultMaleInput(clubs));
+      setAdditionalCatOverride(null);
+      setMaleInput(createDefaultMaleInput(clubs, savedMaleCpiPct, defaultTransferDate));
     } else {
       setSelectedFemalePlayerId('');
       setFemaleInput(createDefaultFemaleInput(savedCpiPct, defaultTransferDate));
@@ -295,22 +330,81 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
     }));
   };
 
-  const handleUpdateMaleYearField = (
+  const handleUpdateMaleYearField = <K extends keyof MaleYearSettings>(
     age: TrainingAgeMale,
-    field: 'manualDays' | 'membershipFee',
-    value: number
+    field: K,
+    value: MaleYearSettings[K]
   ) => {
-    const safeVal = Number.isFinite(value) ? Math.max(0, value) : 0;
     setMaleInput(prev => ({
       ...prev,
       yearData: {
         ...prev.yearData,
         [age]: {
           ...prev.yearData[age],
-          [field]: safeVal
+          [field]: value
         }
       }
     }));
+  };
+
+  const handleLoadMalePlayer = (playerId: string) => {
+    setSelectedMalePlayerId(playerId);
+    const p = malePlayers.find(item => item.id === playerId);
+    if (!p) return;
+
+    const reg = p.maleRegData;
+    const tDate = defaultTransferDate || maleInput.transferDate || getTodayIso();
+    const joinedIso = normalizeJoinedClubDate(p.joinedCurrentClubDate) || maleInput.registrationStartDate;
+    const loans: LoanPeriod[] = (reg?.loanPeriods || []).map(lp => ({
+      id: lp.id,
+      startDate: lp.startDate,
+      endDate: lp.endDate
+    }));
+    const hasMinutes =
+      reg?.primaryTeamMinutesPct !== undefined || reg?.secondaryTeamMinutesPct !== undefined;
+    const hasApps =
+      reg?.primaryTeamAppearancesPct !== undefined || reg?.secondaryTeamAppearancesPct !== undefined;
+
+    setTransferringCatOverride(null);
+    setMaleInput(prev => {
+      const nextYearData = { ...prev.yearData };
+      for (const age of MALE_TRAINING_AGES) {
+        const ov = reg?.yearOverrides?.[age];
+        nextYearData[age] = {
+          ...prev.yearData[age],
+          membershipFee: ov?.membershipFee ?? 0,
+          under50PctMinutes: Boolean(ov?.under50PctMinutes),
+          isAcademyYear: Boolean(ov?.isAcademyYear),
+          historicalTransferringCategory: ov?.historicalTransferringCategory,
+          historicalReceivingCategory: ov?.historicalReceivingCategory
+        };
+      }
+      return {
+        ...prev,
+        transferringClubName: p.clubName || prev.transferringClubName,
+        transferringCategory: lookupClubCategory(p.clubName || prev.transferringClubName, clubs),
+        ageInputMode: p.birthDate ? 'dob' : 'exact_age',
+        birthDate: p.birthDate || prev.birthDate,
+        exactAgeAtTransfer: p.age,
+        transferDate: tDate,
+        transferTrigger:
+          reg?.transferTrigger ||
+          (reg?.hasTrainingAgreement ? 'END_OF_TRAINING_AGREEMENT' : 'UNILATERAL_NOTICE'),
+        isLoanClubOnly: Boolean(reg?.isLoanClubOnly),
+        useMinutesPercentages: Boolean(reg && (hasMinutes || hasApps)),
+        clubLacksMinutesRecords: Boolean(reg?.clubLacksMinutesRecords),
+        primaryTeamMinutesPct: hasMinutes ? (reg?.primaryTeamMinutesPct ?? 0) : 60,
+        secondaryTeamMinutesPct: hasMinutes ? reg?.secondaryTeamMinutesPct : undefined,
+        primaryTeamAppearancesPct: hasApps ? (reg?.primaryTeamAppearancesPct ?? 0) : 70,
+        secondaryTeamAppearancesPct: hasApps ? reg?.secondaryTeamAppearancesPct : undefined,
+        cancelledOrWaivedInWriting: false,
+        periodInputMode: 'dates',
+        registrationStartDate: joinedIso,
+        registrationEndDate: tDate,
+        loanPeriods: loans,
+        yearData: nextYearData
+      };
+    });
   };
 
   // Female season, loan & roster-load handlers
@@ -477,11 +571,22 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
     const safe = Number.isFinite(val) ? val : 0;
     setSavedCpiPct(safe);
     try {
-      localStorage.setItem(CPI_STORAGE_KEY, String(safe));
+      localStorage.setItem(FEMALE_CPI_STORAGE_KEY, String(safe));
     } catch {
       // ignore storage errors
     }
     setFemaleInput(prev => ({ ...prev, cpiAdjustmentPct: safe }));
+  };
+
+  const handleUpdateMaleCpiSetting = (val: number) => {
+    const safe = Number.isFinite(val) ? val : 0;
+    setSavedMaleCpiPct(safe);
+    try {
+      localStorage.setItem(MALE_CPI_STORAGE_KEY, String(safe));
+    } catch {
+      // ignore storage errors
+    }
+    setMaleInput(prev => ({ ...prev, cpiAdjustmentPct: safe }));
   };
 
   const activeResult = track === 'male' ? maleResult : femaleResult;
@@ -507,7 +612,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
 
           {/* Action Toolbar */}
           <div className="flex flex-wrap items-center gap-2">
-            {track === 'male' ? (
+            {track === 'male' && (
               <button
                 type="button"
                 onClick={() => setIsClubModalOpen(true)}
@@ -516,20 +621,20 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                 <Database className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>עדכון רשימת קבוצות שנתית</span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowAdminCpiPanel(prev => !prev)}
-                className={`flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border transition-colors ${
-                  showAdminCpiPanel
-                    ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
-                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
-                }`}
-              >
-                <Settings2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>הגדרות מדד שנתי (1 ביוני)</span>
-              </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setShowAdminCpiPanel(prev => !prev)}
+              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border transition-colors ${
+                showAdminCpiPanel
+                  ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Settings2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>הגדרות מדד שנתי (1 ביוני)</span>
+            </button>
 
             <button
               type="button"
@@ -565,7 +670,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
             <div>
               <div className="text-xs sm:text-sm font-extrabold flex items-center gap-2">
                 <span>חישוב לבנות</span>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                   כדורגל נשים · ספטמבר 2026
                 </span>
               </div>
@@ -592,12 +697,12 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
             <div>
               <div className="text-xs sm:text-sm font-extrabold flex items-center gap-2">
                 <span>חישוב לבנים</span>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300">
-                  נוער וקטינים
+                <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-400">
+                  קטינים (&lt;17) · אוגוסט 2026
                 </span>
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                תקנון מעמד והעברות של שחקנים קטינים (סעיפים 19, 30 ותוספת שנייה)
+                תקנון מעמד והעברות שחקנים קטינים — מהדורת אוג׳ 2026 ותיקון מס׳ 1 (יולי 2026)
               </div>
             </div>
             <div
@@ -608,12 +713,14 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
           </button>
         </div>
 
-        {/* Optional Female Admin CPI Setting Panel */}
-        {track === 'female' && showAdminCpiPanel && (
+        {/* Optional Admin CPI Setting Panel (June 1 Annual Indexation) */}
+        {showAdminCpiPanel && (
           <div className="mt-4 p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
               <div className="text-xs font-bold text-slate-900 dark:text-white">
-                הגדרות מנהל — עדכון מדד שנתי מ-1 ביוני (כדורגל נשים)
+                {track === 'male'
+                  ? 'הגדרות מדד — הצמדה שנתית ב-1 ביוני (בנים קטינים אוג׳ 2026)'
+                  : 'הגדרות מנהל — עדכון מדד שנתי מ-1 ביוני (כדורגל נשים)'}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 ניתן להזין אחוז הצמדה מצטבר למדד המחירים לצרכן החל מ-1 ביוני (0% = תעריפי בסיס ללא תוספת מדד). הערך נשמר בדפדפן.
@@ -626,8 +733,12 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
               <input
                 type="number"
                 step="0.1"
-                value={femaleInput.cpiAdjustmentPct}
-                onChange={e => handleUpdateCpiSetting(Number(e.target.value))}
+                value={track === 'male' ? (maleInput.cpiAdjustmentPct ?? 0) : femaleInput.cpiAdjustmentPct}
+                onChange={e =>
+                  track === 'male'
+                    ? handleUpdateMaleCpiSetting(Number(e.target.value))
+                    : handleUpdateCpiSetting(Number(e.target.value))
+                }
                 className="w-24 px-2.5 py-1.5 text-xs font-mono-tabular font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
               />
             </div>
@@ -640,24 +751,53 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
         {/* LEFT/RIGHT MAIN INPUT COLUMN */}
         <div className="xl:col-span-7 space-y-6">
           {track === 'male' ? (
-            /* ================= TRACK 1: MALE INPUTS ================= */
+            /* ================= TRACK 1: MALE INPUTS (AUG 2026 MINORS <17 EDITION) ================= */
             <>
-              {/* Card 1: Clubs & Governing Category */}
+              {/* Quick-Load from Male Youth Roster */}
+              {malePlayers.length > 0 && (
+                <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Users className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        טעינת נתונים משחקן בסגל הבנים
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        טוען תאריך לידה, מועדון משחרר, תאריך הצטרפות, השאלות, עילת העברה, דקות והגדרות שנים
+                      </div>
+                    </div>
+                  </div>
+                  <select
+                    value={selectedMalePlayerId}
+                    onChange={e => handleLoadMalePlayer(e.target.value)}
+                    className="sm:w-64 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                  >
+                    <option value="">בחר שחקן מהסגל (אופציונלי)...</option>
+                    {malePlayers.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} — {p.clubName} ({p.age})
+                      </option>
+                    ))}
+                  </select>
+                </section>
+              )}
+
+              {/* Card 1: Clubs, Governing Category & Bridge Transfer (Art. 31) */}
               <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5 shadow-xs">
                 <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
                   <div>
                     <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                      1. קבוצה מעבירה וקבוצה קולטת (סיווג {clubs.length} קבוצות)
+                      1. מועדון משחרר ומועדון קולט (סיווג {clubs.length} קבוצות)
                     </h2>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      הקטגוריה הקובעת היא הנמוכה מבין שתי הקבוצות (סעיף 30(א)(2)). קבוצה קולטת בקטגוריה 4 פטורה מתשלום (סעיף 19(ה)).
+                      תעריף הבסיס נקבע לפי הקטגוריה הנמוכה מבין שתי הקבוצות בכל שנת אימון. קבוצה קולטת בקטגוריה 4 פטורה מתשלום (סעיף 19).
                     </p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <ClubSearchSelect
-                    label="קבוצה מעבירה (זכאית לפיצוי)"
+                    label="מועדון משחרר / מעביר (זכאי לפיצוי)"
                     clubs={clubs}
                     clubName={maleInput.transferringClubName}
                     manualOverride={transferringCatOverride}
@@ -672,7 +812,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                   />
 
                   <ClubSearchSelect
-                    label="קבוצה קולטת (משלמת)"
+                    label="מועדון קולט (משלם)"
                     clubs={clubs}
                     clubName={maleInput.receivingClubName}
                     manualOverride={receivingCatOverride}
@@ -687,27 +827,93 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                   />
                 </div>
 
-                {/* Governing Category Summary Bar */}
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">
-                    קטגוריה קובעת לחישוב (הנמוכה מבין השתיים — סעיף 30(א)(2)):
-                  </span>
-                  <span
-                    className={`font-bold px-2.5 py-1 rounded-md border ${getCategoryBadgeClasses(
-                      maleResult.governingCategory
-                    )}`}
-                  >
-                    {getCategoryLabelHe(maleResult.governingCategory)}
-                  </span>
+                {/* Governing Category & Multiplier Summary Bar */}
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-1.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      קטגוריית בסיס נמוכה מבין השתיים (תוספת שנייה סעיפים 7 ו-9):
+                    </span>
+                    <span
+                      className={`font-bold px-2.5 py-0.5 rounded border ${getCategoryBadgeClasses(
+                        maleResult.governingCategory
+                      )}`}
+                    >
+                      {getCategoryLabelHe(maleResult.governingCategory)}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    {maleResult.membershipFeeRuleReasonHe}
+                  </div>
+                </div>
+
+                {/* Step E: Article 31 Bridge / Subsequent Transfer within 10 Months */}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(maleInput.hasSubsequentTransferWithin10Months)}
+                      onChange={e =>
+                        setMaleInput(prev => ({
+                          ...prev,
+                          hasSubsequentTransferWithin10Months: e.target.checked
+                        }))
+                      }
+                      className="mt-0.5 w-4 h-4 accent-emerald-600 rounded shrink-0"
+                    />
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        העברה נוספת / העברת גשר בתוך 10 חודשים (סעיף 31 — תיקון יולי 2026)
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        אם השחקן עובר בתוך 10 חודשים ממועדון קולט א׳ למועדון נוסף ב׳, המועדון הנוסף חייב בהשלמת ההפרש למועדון המשחרר המקורי (גם אם קולט א׳ היה בקטגוריה 4 פטורה).
+                      </p>
+                    </div>
+                  </label>
+
+                  {maleInput.hasSubsequentTransferWithin10Months && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20">
+                      <ClubSearchSelect
+                        label="מועדון נוסף (קולט ב׳ בהעברה הנוספת)"
+                        clubs={clubs}
+                        clubName={maleInput.additionalClubName || ''}
+                        manualOverride={additionalCatOverride}
+                        onChangeClub={(name, cat) =>
+                          setMaleInput(prev => ({
+                            ...prev,
+                            additionalClubName: name,
+                            additionalClubCategory: cat
+                          }))
+                        }
+                        onChangeManualOverride={setAdditionalCatOverride}
+                      />
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                          תאריך ההעברה הנוספת (אופציונלי לבדיקת 10 חודשים)
+                        </label>
+                        <input
+                          type="date"
+                          value={maleInput.subsequentTransferDate || ''}
+                          onChange={e =>
+                            setMaleInput(prev => ({
+                              ...prev,
+                              subsequentTransferDate: e.target.value
+                            }))
+                          }
+                          className="w-full px-3 py-2 text-xs sm:text-sm font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               </section>
 
-              {/* Card 2: Dates, Age & Article 19 Eligibility */}
+              {/* Card 2: Age Track, Determining Date & Article 18/19/20 Eligibility */}
               <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
                   <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Calendar className="w-4 h-4 text-emerald-600" />
-                    <span>2. גיל השחקן, מועד ההעברה ובדיקת תנאי סף (סעיף 19)</span>
+                    <span>2. המועד הקובע, מסלול גיל ובדיקת זכאות (סעיפים 18–20)</span>
                   </h2>
 
                   <div className="flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold">
@@ -756,7 +962,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                   ) : (
                     <div>
                       <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                        גיל השחקן במועד ההעברה (שנים שלמות)
+                        גיל השחקן במועד הקובע (שנים שלמות)
                       </label>
                       <input
                         type="number"
@@ -776,7 +982,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                      תאריך העברה
+                      המועד הקובע (הגשת הודעה / פקיעת הסכם / צו פירוק)
                     </label>
                     <input
                       type="date"
@@ -793,10 +999,51 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                   </div>
                 </div>
 
-                {/* Article 19 Eligibility Checkboxes */}
+                {/* Auto Age Track Indicator */}
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    מסלול גיל קובע (בנים מתחת לגיל 17 בלבד):
+                  </span>
+                  <span className="font-mono-tabular font-bold text-slate-900 dark:text-white">
+                    {maleResult.ageTrack === 'AGES_12_15'
+                      ? `גיל ${maleResult.ageAtTransfer} — מסלול 1: גיל 12–15 (100% בניכוי דמי חבר)`
+                      : maleResult.ageTrack === 'AGES_15_17'
+                      ? `גיל ${maleResult.ageAtTransfer} — מסלול 2: גיל 15–17 (מקדם ${Math.round(maleResult.receivingMultiplier * 100)}%)`
+                      : maleResult.ageTrack === 'UNDER_12'
+                      ? `גיל ${maleResult.ageAtTransfer} — מתחת לגיל 12 (פטור - 0 ₪)`
+                      : maleResult.ageTrack === 'ADULT_17_PLUS'
+                      ? `גיל ${maleResult.ageAtTransfer} — גיל 17+ (מחוץ לתקנון קטינים - 0 ₪)`
+                      : 'תאריך לא תקין'}
+                  </span>
+                </div>
+
+                {/* Article 18 Transfer Trigger */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                    עילת ההעברה (סעיף 18 לתקנון):
+                  </label>
+                  <select
+                    value={maleInput.transferTrigger || 'UNILATERAL_NOTICE'}
+                    onChange={e =>
+                      setMaleInput(prev => ({
+                        ...prev,
+                        transferTrigger: e.target.value as MaleTransferTrigger
+                      }))
+                    }
+                    className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                  >
+                    {MALE_TRANSFER_TRIGGER_OPTIONS.map(opt => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.labelHe}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Article 19 & 20 Eligibility Checks */}
                 <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
                   <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    תנאי זכאות וחריגים (סעיף 19):
+                    תנאי סף והחרגות (סעיפים 19 ו-20):
                   </div>
 
                   <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors">
@@ -812,24 +1059,160 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                       className="mt-0.5 w-4 h-4 accent-emerald-600 rounded shrink-0"
                     />
                     <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                      השחקן היה רשום בקבוצה המעבירה לפחות <strong>2 עונות משחק רצופות</strong> (לא כולל תקופות השאלה).
+                      השחקן היה רשום במועדון המשחרר (כולל תקופות השאלה) לפחות <strong>2 עונות משחק רצופות</strong> נכון למועד ההעברה.
                     </span>
                   </label>
 
-                  <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors">
+                  {/* 25% Threshold in last 30 league matches */}
+                  <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        רף 25% השתתפות ב-30 משחקי הליגה האחרונים (סעיף 19):
+                      </span>
+                      <div className="flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMaleInput(prev => ({ ...prev, useMinutesPercentages: false }))
+                          }
+                          className={`px-2 py-0.5 rounded-md transition-colors ${
+                            !maleInput.useMinutesPercentages
+                              ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          סימון כן/לא
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMaleInput(prev => ({ ...prev, useMinutesPercentages: true }))
+                          }
+                          className={`px-2 py-0.5 rounded-md transition-colors ${
+                            maleInput.useMinutesPercentages
+                              ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          חישוב % מדויק
+                        </button>
+                      </div>
+                    </div>
+
+                    {!maleInput.useMinutesPercentages ? (
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={maleInput.playedAtLeast25PctMinutes}
+                          onChange={e =>
+                            setMaleInput(prev => ({
+                              ...prev,
+                              playedAtLeast25PctMinutes: e.target.checked
+                            }))
+                          }
+                          className="mt-0.5 w-4 h-4 accent-emerald-600 rounded shrink-0"
+                        />
+                        <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                          השחקן שיחק לפחות <strong>25% מסך דקות הליגה</strong> (או הופעות כשאין רישום דקות) ב-30 משחקי הליגה האחרונים בקבוצה ראשית או משנית בנפרד (ללא תוספת זמן, פציעות, הרחקות והשאלות).
+                        </span>
+                      </label>
+                    ) : (
+                      <div className="space-y-2.5 pt-1">
+                        <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(maleInput.clubLacksMinutesRecords)}
+                            onChange={e =>
+                              setMaleInput(prev => ({
+                                ...prev,
+                                clubLacksMinutesRecords: e.target.checked
+                              }))
+                            }
+                            className="w-3.5 h-3.5 accent-emerald-600 rounded"
+                          />
+                          <span>אין רישומי דקות רשמיים בליגה (בדיקה לפי 25% הופעות במשחקים)</span>
+                        </label>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                              {maleInput.clubLacksMinutesRecords
+                                ? '% הופעות בקבוצה ראשית (לא משולב)'
+                                : '% דקות בקבוצה ראשית (לא משולב)'}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={
+                                maleInput.clubLacksMinutesRecords
+                                  ? (maleInput.primaryTeamAppearancesPct ?? '')
+                                  : (maleInput.primaryTeamMinutesPct ?? '')
+                              }
+                              onChange={e => {
+                                const val =
+                                  e.target.value === ''
+                                    ? undefined
+                                    : Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                                setMaleInput(prev =>
+                                  prev.clubLacksMinutesRecords
+                                    ? { ...prev, primaryTeamAppearancesPct: val }
+                                    : { ...prev, primaryTeamMinutesPct: val }
+                                );
+                              }}
+                              className="w-full px-3 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                              {maleInput.clubLacksMinutesRecords
+                                ? '% הופעות בקבוצה משנית (אופציונלי)'
+                                : '% דקות בקבוצה משנית (אופציונלי)'}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              placeholder="אופציונלי"
+                              value={
+                                maleInput.clubLacksMinutesRecords
+                                  ? (maleInput.secondaryTeamAppearancesPct ?? '')
+                                  : (maleInput.secondaryTeamMinutesPct ?? '')
+                              }
+                              onChange={e => {
+                                const val =
+                                  e.target.value === ''
+                                    ? undefined
+                                    : Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                                setMaleInput(prev =>
+                                  prev.clubLacksMinutesRecords
+                                    ? { ...prev, secondaryTeamAppearancesPct: val }
+                                    : { ...prev, secondaryTeamMinutesPct: val }
+                                );
+                              }}
+                              className="w-full px-3 py-1.5 text-xs font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-rose-200/70 dark:border-rose-900/40 bg-rose-50/30 dark:bg-rose-950/10 hover:bg-rose-50/60 dark:hover:bg-rose-950/20 cursor-pointer transition-colors">
                     <input
                       type="checkbox"
-                      checked={maleInput.playedAtLeast25PctMinutes}
+                      checked={Boolean(maleInput.isLoanClubOnly)}
                       onChange={e =>
                         setMaleInput(prev => ({
                           ...prev,
-                          playedAtLeast25PctMinutes: e.target.checked
+                          isLoanClubOnly: e.target.checked
                         }))
                       }
-                      className="mt-0.5 w-4 h-4 accent-emerald-600 rounded shrink-0"
+                      className="mt-0.5 w-4 h-4 accent-rose-600 rounded shrink-0"
                     />
                     <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                      השחקן שותף בלפחות <strong>25% מסך הדקות</strong> ב-30 משחקי הליגה האחרונים של הקבוצה המעבירה.
+                      המועדון המעביר החזיק בשחקן <strong>בהשאלה בלבד</strong> (סעיף 20 — אינו זכאי לדמי השבחה).
                     </span>
                   </label>
 
@@ -846,21 +1229,21 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                       className="mt-0.5 w-4 h-4 accent-rose-600 rounded shrink-0"
                     />
                     <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                      הקבוצה המעבירה ביטלה / לא חידשה את רישום השחקן, או ויתרה על הפיצוי בכתב (סימון = פיצוי 0 ₪).
+                      הקבוצה המעבירה ויתרה על הפיצוי בכתב או ביטלה/לא חידשה רישום במועד (סימון = פיצוי 0 ₪).
                     </span>
                   </label>
                 </div>
               </section>
 
-              {/* Card 3: Training Periods & Membership Fee Deductions */}
+              {/* Card 3: Calendar Training Years (Ages 12-17), Academy, <50% Reduction & Membership Fees */}
               <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
                   <div>
                     <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                      3. תקופות אימון (גילאי 12–17) וניכוי דמי חבר (סעיף 30(ג))
+                      3. שנות אימון קלנדריות (גיל 12–17), אקדמיה, הפחתת &lt;50% ודמי חבר
                     </h2>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      החישוב מבוצע לפי שנים קלנדריות (ימים במועדון חלקי 365 × תעריף שנתי), בניכוי דמי חבר ששילם השחקן באותה שנה.
+                      חישוב לפי שנים קלנדריות (1 בינואר – 31 בדצמבר): ימים במועדון ללא השאלה חלקי 365 (או 366 בשנה מעוברת) × תעריף קטגוריה נמוכה / אקדמיה.
                     </p>
                   </div>
 
@@ -899,7 +1282,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                          תאריך תחילת רישום בקבוצה המעבירה
+                          תאריך תחילת רישום במועדון המשחרר
                         </label>
                         <input
                           type="date"
@@ -915,7 +1298,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                          תאריך סיום רישום בקבוצה המעבירה
+                          תאריך סיום רישום במועדון המשחרר
                         </label>
                         <input
                           type="date"
@@ -931,11 +1314,11 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                       </div>
                     </div>
 
-                    {/* Loan periods exclusion */}
+                    {/* Loan periods exclusion (Article 32) */}
                     <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          תקופות השאלה (מנוכות מספירת הימים הקלנדריים):
+                          תקופות השאלה החוצה (סעיף 32 — מנוכות מספירת הימים הקלנדריים):
                         </span>
                         <button
                           type="button"
@@ -994,72 +1377,136 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                   </div>
                 ) : (
                   <div className="text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
-                    הזן מטה את מספר הימים הקלנדריים המדויק (0 עד 365) עבור כל שנת אימון מגיל 12 עד גיל 17.
+                    הזן מטה את מספר הימים הקלנדריים המדויק (0 עד 365/366) עבור כל שנת אימון מגיל 12 עד גיל 17.
                   </div>
                 )}
 
-                {/* Per-year Membership Fees & Manual Days Table */}
+                {/* Per-year Calendar Settings Table */}
                 <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
                   <table className="w-full text-xs text-right">
                     <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400">
                       <tr>
-                        <th className="py-2.5 px-3 font-semibold">שנת אימון</th>
-                        <th className="py-2.5 px-3 font-semibold">גיל</th>
-                        <th className="py-2.5 px-3 font-semibold">
-                          ימים במועדון {maleInput.periodInputMode === 'dates' ? '(מחושב)' : '(קלט ידני)'}
+                        <th className="py-2.5 px-2.5 font-semibold">שנה (גיל)</th>
+                        <th className="py-2.5 px-2.5 font-semibold">
+                          ימים {maleInput.periodInputMode === 'dates' ? '(מחושב)' : '(ידני)'}
                         </th>
-                        <th className="py-2.5 px-3 font-semibold">ניכוי דמי חבר (₪)</th>
+                        <th className="py-2.5 px-2.5 font-semibold">קטגוריה / אקדמיה</th>
+                        <th className="py-2.5 px-2.5 font-semibold text-center">&lt;50% דק׳</th>
+                        <th className="py-2.5 px-2.5 font-semibold">דמי חבר (₪)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {MALE_TRAINING_AGES.map(age => {
                         const row = maleResult.rows.find(r => r.trainingAge === age);
                         const entry = maleInput.yearData[age];
+                        const calYear = row?.calendarYear;
+                        const yearDays = calYear ? getCalendarYearDays(calYear) : 365;
+                        const feeDisabled = maleResult.membershipFeeRule === 'NONE';
                         return (
                           <tr key={age} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                            <td className="py-2 px-3 font-mono-tabular font-bold text-slate-800 dark:text-slate-200">
-                              {row?.calendarYear ?? '-'}
+                            <td className="py-2 px-2.5 font-mono-tabular whitespace-nowrap">
+                              <div className="font-bold text-slate-800 dark:text-slate-200">
+                                {calYear ?? '-'} <span className="font-sans font-normal text-slate-500">(גיל {age})</span>
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                {yearDays === 366 ? '366 י׳ (מעוברת)' : '365 י׳'}
+                              </div>
                             </td>
-                            <td className="py-2 px-3 font-mono-tabular text-slate-600 dark:text-slate-400">
-                              גיל {age}
-                            </td>
-                            <td className="py-2 px-3">
+                            <td className="py-2 px-2.5">
                               {maleInput.periodInputMode === 'manual_days' ? (
                                 <input
                                   type="number"
                                   min={0}
-                                  max={366}
+                                  max={yearDays}
                                   value={entry.manualDays}
                                   onChange={e =>
                                     handleUpdateMaleYearField(
                                       age,
                                       'manualDays',
-                                      Number(e.target.value)
+                                      Math.max(0, Number(e.target.value) || 0)
                                     )
                                   }
-                                  className="w-24 px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                                  className="w-20 px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                                 />
                               ) : (
-                                <span className="font-mono-tabular font-semibold text-slate-800 dark:text-slate-200">
-                                  {row?.daysInClub ?? 0} ימים
+                                <span className="font-mono-tabular font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                                  {row?.daysInClub ?? 0} / {yearDays}
                                 </span>
                               )}
                             </td>
-                            <td className="py-2 px-3">
+                            <td className="py-2 px-2.5 space-y-1">
+                              <select
+                                value={entry.historicalTransferringCategory ?? ''}
+                                onChange={e =>
+                                  handleUpdateMaleYearField(
+                                    age,
+                                    'historicalTransferringCategory',
+                                    e.target.value === ''
+                                      ? undefined
+                                      : (Number(e.target.value) as ClubCategory)
+                                  )
+                                }
+                                title="קטגוריית המועדון המשחרר בשנה זו (ברירת מחדל: נוכחית)"
+                                className="w-28 px-1.5 py-1 text-[11px] font-semibold rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                              >
+                                <option value="">סיווג נוכחי</option>
+                                <option value="1">משחרר קט׳ 1</option>
+                                <option value="2">משחרר קט׳ 2</option>
+                                <option value="3">משחרר קט׳ 3</option>
+                                <option value="4">משחרר קט׳ 4</option>
+                              </select>
+                              <label className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer whitespace-nowrap">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(entry.isAcademyYear)}
+                                  onChange={e =>
+                                    handleUpdateMaleYearField(
+                                      age,
+                                      'isAcademyYear',
+                                      e.target.checked
+                                    )
+                                  }
+                                  className="w-3.5 h-3.5 accent-emerald-600 rounded"
+                                />
+                                <span>אקדמיית ההתאחדות</span>
+                              </label>
+                            </td>
+                            <td className="py-2 px-2.5 text-center">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(entry.under50PctMinutes)}
+                                onChange={e =>
+                                  handleUpdateMaleYearField(
+                                    age,
+                                    'under50PctMinutes',
+                                    e.target.checked
+                                  )
+                                }
+                                title="שלב ד׳: הפחתת 50% בשנה זו אם שיחק מתחת ל-50% מדקות הליגה"
+                                className="w-4 h-4 accent-amber-600 rounded cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-2 px-2.5">
                               <input
                                 type="number"
                                 min={0}
                                 step={50}
+                                disabled={feeDisabled}
                                 value={entry.membershipFee}
                                 onChange={e =>
                                   handleUpdateMaleYearField(
                                     age,
                                     'membershipFee',
-                                    Number(e.target.value)
+                                    Math.max(0, Number(e.target.value) || 0)
                                   )
                                 }
+                                title={
+                                  feeDisabled
+                                    ? 'ללא ניכוי דמי חבר במסלול/קטגוריה זו'
+                                    : 'דמי חבר ששולמו בפועל בשנה זו'
+                                }
                                 placeholder="0"
-                                className="w-28 px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                                className="w-24 px-2 py-1 text-xs font-mono-tabular rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:opacity-45 disabled:cursor-not-allowed"
                               />
                             </td>
                           </tr>
@@ -1069,7 +1516,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                   </table>
                 </div>
 
-                {/* Collapsible Male Tariff Reference */}
+                {/* Collapsible Male Tariff Reference (Second Schedule Aug 2026: Cat 1-4 + Academy + Cumulative Max) */}
                 <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
                   <button
                     type="button"
@@ -1077,7 +1524,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                     className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-300"
                   >
                     <Info className="w-3.5 h-3.5" />
-                    <span>טבלת תעריפים שנתית רשמית (תוספת שנייה, בש"ח)</span>
+                    <span>טבלת תעריפים שנתית רשמית — אוגוסט 2026 (תוספת שנייה, בש&quot;ח)</span>
                     {showMaleTariffTable ? (
                       <ChevronUp className="w-3.5 h-3.5" />
                     ) : (
@@ -1086,42 +1533,51 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                   </button>
 
                   {showMaleTariffTable && (
-                    <div className="mt-3 overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
-                      <table className="w-full text-[11px] text-right font-mono-tabular">
-                        <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-                          <tr>
-                            <th className="py-2 px-2.5 font-sans">קטגוריה</th>
-                            {MALE_TRAINING_AGES.map(a => (
-                              <th key={a} className="py-2 px-2.5">
-                                גיל {a}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                          {([1, 2, 3, 4] as ClubCategory[]).map(cat => (
-                            <tr
-                              key={cat}
-                              className={
-                                cat === maleResult.governingCategory
-                                  ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold'
-                                  : ''
-                              }
-                            >
-                              <td className="py-1.5 px-2.5 font-sans font-bold text-slate-800 dark:text-slate-200">
-                                קטגוריה {cat}
-                              </td>
-                              {MALE_TRAINING_AGES.map(age => (
-                                <td key={age} className="py-1.5 px-2.5 text-slate-700 dark:text-slate-300">
-                                  {new Intl.NumberFormat('he-IL').format(
-                                    MALE_ANNUAL_TARIFFS[cat][age]
-                                  )}
-                                </td>
+                    <div className="mt-3 space-y-2">
+                      <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                        <table className="w-full text-[11px] text-right font-mono-tabular">
+                          <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                            <tr>
+                              <th className="py-2 px-2.5 font-sans">קטגוריה</th>
+                              {MALE_TRAINING_AGES.map(a => (
+                                <th key={a} className="py-2 px-2.5">
+                                  גיל {a}
+                                </th>
                               ))}
+                              <th className="py-2 px-2.5 font-sans">תקרה מצטברת</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {([1, 2, 3, 4, 'ACADEMY'] as MaleTariffCategory[]).map(cat => (
+                              <tr
+                                key={String(cat)}
+                                className={
+                                  cat === maleResult.governingCategory
+                                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold'
+                                    : ''
+                                }
+                              >
+                                <td className="py-1.5 px-2.5 font-sans font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                                  {getMaleTariffCategoryLabelHe(cat)}
+                                </td>
+                                {MALE_TRAINING_AGES.map(age => (
+                                  <td key={age} className="py-1.5 px-2.5 text-slate-700 dark:text-slate-300">
+                                    {new Intl.NumberFormat('he-IL').format(
+                                      MALE_ANNUAL_TARIFFS[cat][age]
+                                    )}
+                                  </td>
+                                ))}
+                                <td className="py-1.5 px-2.5 font-bold text-emerald-700 dark:text-emerald-400">
+                                  {formatIls(MALE_CUMULATIVE_MAX[cat])}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        הערה: התעריפים צמודים מדי שנה ב-1 ביוני למדד המחירים לצרכן. בתעריף אקדמיה נעשה שימוש אלא אם מדובר בהעברה בין שני מועדונים בקטגוריה 1.
+                      </p>
                     </div>
                   )}
                 </div>
@@ -2075,7 +2531,11 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
               <span>סכום פיצוי סופי לתשלום</span>
               <span className="font-mono-tabular px-2 py-0.5 rounded bg-white/10 text-white">
                 {track === 'male'
-                  ? 'תקנון קטינים (בנים)'
+                  ? maleResult.ageTrack === 'AGES_12_15'
+                    ? 'בנים אוג׳ 2026 · גיל 12–15'
+                    : maleResult.ageTrack === 'AGES_15_17'
+                    ? `בנים אוג׳ 2026 · גיל 15–17 (${Math.round(maleResult.receivingMultiplier * 100)}%)`
+                    : 'בנים אוג׳ 2026 · קטינים (<17)'
                   : femaleResult.isMinor
                   ? 'נשים ספט׳ 2026 · קטינה (<17)'
                   : 'נשים ספט׳ 2026 · בוגרת (17+)'}
@@ -2092,7 +2552,9 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                   <>
                     <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
                     <span className="text-emerald-100 font-semibold">
-                      עומדת בתנאי הזכאות לדמי השבחה
+                      {track === 'male'
+                        ? 'עומד בתנאי הזכאות לדמי השבחה'
+                        : 'עומדת בתנאי הזכאות לדמי השבחה'}
                     </span>
                   </>
                 ) : (
@@ -2110,6 +2572,32 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
               </span>
             </div>
           </div>
+
+          {/* Article 31 Bridge / Subsequent Transfer Summary (Male Track, July 2026 Amendment) */}
+          {track === 'male' && maleResult.bridgeTransfer?.enabled && (
+            <div className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-emerald-900 dark:text-emerald-200">
+                  סעיף 31 (תיקון יולי 2026) — העברת גשר בתוך 10 חודשים
+                </span>
+                <span className="font-mono-tabular font-extrabold text-emerald-700 dark:text-emerald-300">
+                  השלמה: {formatIls(maleResult.bridgeTransfer.topUpDifference)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px] font-mono-tabular pt-1">
+                <div className="text-slate-600 dark:text-slate-300">
+                  העברה ראשונה: <strong>{formatIls(maleResult.bridgeTransfer.initialCompensation)}</strong>
+                </div>
+                <div className="text-slate-600 dark:text-slate-300">
+                  העברה ישירה ל-{maleResult.bridgeTransfer.additionalClubName}:{' '}
+                  <strong>{formatIls(maleResult.bridgeTransfer.directCompensation)}</strong>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                {maleResult.bridgeTransfer.noteHe}
+              </p>
+            </div>
+          )}
 
           {/* Minor Transfer Eligibility & Timeline + Quotas Card (Female < 17) */}
           {track === 'female' && femaleResult.isMinor && (
@@ -2146,18 +2634,20 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
             </div>
 
             {track === 'male' ? (
-              /* MALE BREAKDOWN */
+              /* MALE BREAKDOWN (AUG 2026) */
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-right">
+                  <table className="w-full text-[11px] text-right">
                     <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400">
                       <tr>
-                        <th className="py-2 px-3 font-semibold">שנה (גיל)</th>
-                        <th className="py-2 px-3 font-semibold">תעריף</th>
-                        <th className="py-2 px-3 font-semibold">ימים</th>
-                        <th className="py-2 px-3 font-semibold">ברוטו</th>
-                        <th className="py-2 px-3 font-semibold">ניכוי חבר</th>
-                        <th className="py-2 px-3 font-semibold">נטו לתשלום</th>
+                        <th className="py-2 px-2 font-semibold">שנה (גיל)</th>
+                        <th className="py-2 px-2 font-semibold">ימים</th>
+                        <th className="py-2 px-2 font-semibold">קטגוריה</th>
+                        <th className="py-2 px-2 font-semibold">בסיס יחסי</th>
+                        <th className="py-2 px-2 font-semibold">מקדם</th>
+                        <th className="py-2 px-2 font-semibold">-50%</th>
+                        <th className="py-2 px-2 font-semibold">דמי חבר</th>
+                        <th className="py-2 px-2 font-semibold">נטו</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono-tabular">
@@ -2170,21 +2660,37 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                               : 'text-slate-800 dark:text-slate-200'
                           }
                         >
-                          <td className="py-2 px-3 font-semibold whitespace-nowrap">
+                          <td className="py-2 px-2 font-semibold whitespace-nowrap">
                             {row.calendarYear}{' '}
-                            <span className="font-sans text-[11px] font-normal text-slate-400">
-                              (גיל {row.trainingAge})
+                            <span className="font-sans text-[10px] font-normal text-slate-400">
+                              ({row.trainingAge})
                             </span>
                           </td>
-                          <td className="py-2 px-3">{formatIls(row.annualTariff)}</td>
-                          <td className="py-2 px-3">{row.daysInClub}</td>
-                          <td className="py-2 px-3">{formatIls(row.grossAmount)}</td>
-                          <td className="py-2 px-3 text-rose-600 dark:text-rose-400">
+                          <td className="py-2 px-2 whitespace-nowrap">
+                            {row.daysInClub}/{row.daysInCalendarYear}
+                          </td>
+                          <td className="py-2 px-2 font-sans whitespace-nowrap">
+                            {row.governingCategory === 'ACADEMY'
+                              ? 'אקדמיה'
+                              : `קט׳ ${row.governingCategory}`}
+                          </td>
+                          <td className="py-2 px-2 whitespace-nowrap">
+                            {formatIls(row.baseProRataAmount)}
+                          </td>
+                          <td className="py-2 px-2 whitespace-nowrap">
+                            {Math.round(row.receivingMultiplier * 100)}%
+                          </td>
+                          <td className="py-2 px-2 text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                            {row.under50ReductionAmount > 0
+                              ? `-${formatIls(row.under50ReductionAmount)}`
+                              : '—'}
+                          </td>
+                          <td className="py-2 px-2 text-rose-600 dark:text-rose-400 whitespace-nowrap">
                             {row.membershipFeeDeduction > 0
                               ? `-${formatIls(row.membershipFeeDeduction)}`
                               : '0 ₪'}
                           </td>
-                          <td className="py-2 px-3 font-bold text-emerald-700 dark:text-emerald-400">
+                          <td className="py-2 px-2 font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                             {formatIls(row.netAmount)}
                           </td>
                         </tr>
@@ -2194,35 +2700,67 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                 </div>
 
                 <div className="p-4 bg-slate-50/70 dark:bg-slate-800/40 space-y-2 text-xs">
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-slate-600 dark:text-slate-400">
-                      קטגוריה קובעת (הנמוכה מבין השתיים):
+                      קטגוריית בסיס (נמוכה מבין השתיים):
                     </span>
                     <span className="font-bold text-slate-900 dark:text-white">
                       {getCategoryLabelHe(maleResult.governingCategory)}
                     </span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-slate-600 dark:text-slate-400">
-                      סה"כ ברוטו לפני ניכוי דמי חבר:
+                      סה&quot;כ בסיס יחסי (לפני מקדם קולטת):
                     </span>
                     <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
-                      {formatIls(maleResult.totalGrossBeforeFees)}
+                      {formatIls(maleResult.totalBaseProRata)}
                     </span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-2">
                     <span className="text-slate-600 dark:text-slate-400">
-                      סה"כ ניכוי דמי חבר (סעיף 30(ג)):
+                      לאחר מקדם קולטת ({Math.round(maleResult.receivingMultiplier * 100)}%):
+                    </span>
+                    <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
+                      {formatIls(maleResult.totalAfterMultiplier)}
+                    </span>
+                  </div>
+                  {maleResult.totalUnder50Reduction > 0 && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-600 dark:text-slate-400">
+                        הפחתת 50% (שנים עם &lt;50% דקות):
+                      </span>
+                      <span className="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">
+                        -{formatIls(maleResult.totalUnder50Reduction)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      סה&quot;כ ניכוי דמי חבר בפועל:
                     </span>
                     <span className="font-mono-tabular font-semibold text-rose-600 dark:text-rose-400">
                       -{formatIls(maleResult.totalMembershipFees)}
                     </span>
                   </div>
+                  {maleResult.cpiAdjustmentPct !== 0 && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-600 dark:text-slate-400">
+                        הצמדה למדד 1 ביוני ({maleResult.cpiAdjustmentPct}%):
+                      </span>
+                      <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
+                        {maleResult.cpiAdjustmentAmount >= 0 ? '+' : ''}
+                        {formatIls(maleResult.cpiAdjustmentAmount)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-slate-700 text-sm font-extrabold">
-                    <span className="text-slate-900 dark:text-white">סה"כ סופי לתשלום:</span>
+                    <span className="text-slate-900 dark:text-white">סה&quot;כ סופי לתשלום:</span>
                     <span className="font-mono-tabular text-emerald-700 dark:text-emerald-400">
                       {formatIls(maleResult.finalCompensation)}
                     </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                    התעריפים בתוספת השנייה צמודים מדי שנה ב-1 ביוני למדד המחירים לצרכן.
                   </div>
                 </div>
               </div>

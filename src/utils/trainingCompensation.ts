@@ -8,7 +8,11 @@ import {
   FemaleTransferTrigger,
   FemaleLoanPeriod,
   FemaleTrainingSeason,
-  FemalePlayerRegulationData
+  FemalePlayerRegulationData,
+  MaleTransferTrigger,
+  MaleTariffCategory,
+  MaleYearSettings,
+  MalePlayerRegulationData
 } from '../types/player';
 
 export type {
@@ -19,7 +23,11 @@ export type {
   FemaleTransferTrigger,
   FemaleLoanPeriod,
   FemaleTrainingSeason,
-  FemalePlayerRegulationData
+  FemalePlayerRegulationData,
+  MaleTransferTrigger,
+  MaleTariffCategory,
+  MaleYearSettings,
+  MalePlayerRegulationData
 };
 
 export type TrainingAgeMale = 12 | 13 | 14 | 15 | 16 | 17;
@@ -27,15 +35,74 @@ export type TrainingAgeMale = 12 | 13 | 14 | 15 | 16 | 17;
 export const MALE_TRAINING_AGES: TrainingAgeMale[] = [12, 13, 14, 15, 16, 17];
 
 /**
- * Second Addendum (תוספת שנייה - תקנון מעמד והעברות של שחקנים קטינים)
- * Annual Tariffs in ILS (₪) by Category (1-4) and Calendar Age (12-17)
+ * Second Schedule (תוספת שנייה - תקנון מעמד והעברות של שחקנים קטינים, מהדורת אוגוסט 2026)
+ * Base Annual Tariffs in ILS (₪) by Category (1-4 + IFA Academy) and Calendar Age (12-17)
  */
-export const MALE_ANNUAL_TARIFFS: Record<ClubCategory, Record<TrainingAgeMale, number>> = {
-  1: { 12: 9375, 13: 9375, 14: 28125, 15: 37500, 16: 46875, 17: 56250 },
+export const MALE_ANNUAL_TARIFFS: Record<MaleTariffCategory, Record<TrainingAgeMale, number>> = {
+  1: { 12: 7375, 13: 7375, 14: 28125, 15: 37500, 16: 48875, 17: 58250 },
   2: { 12: 5364, 13: 5364, 14: 16903, 15: 22538, 16: 28173, 17: 33807 },
   3: { 12: 2634, 13: 2634, 14: 7903, 15: 10538, 16: 13173, 17: 15807 },
-  4: { 12: 1527, 13: 1527, 14: 4583, 15: 6111, 16: 7638, 17: 9166 }
+  4: { 12: 1527, 13: 1527, 14: 4583, 15: 6111, 16: 7638, 17: 9166 },
+  ACADEMY: { 12: 6369, 13: 6369, 14: 22514, 15: 30019, 16: 38524, 17: 46028 }
 };
+
+export const MALE_CUMULATIVE_MAX: Record<MaleTariffCategory, number> = {
+  1: 187500,
+  2: 112692,
+  3: 52692,
+  4: 30555,
+  ACADEMY: 149823
+};
+
+export const MALE_TRANSFER_TRIGGER_OPTIONS: {
+  value: MaleTransferTrigger;
+  labelHe: string;
+  labelEn: string;
+  isCompensable: boolean;
+}[] = [
+  {
+    value: 'UNILATERAL_NOTICE',
+    labelHe: 'הודעת עזיבה חד-צדדית בכתב (סעיפים 11 / 12)',
+    labelEn: 'Written Unilateral Departure Notice (Articles 11 / 12)',
+    isCompensable: true
+  },
+  {
+    value: 'END_OF_TRAINING_AGREEMENT',
+    labelHe: 'פקיעת הסכם הכשרה לתקופה קצובה (בהיותו קטין)',
+    labelEn: 'Expiration of Fixed-Term Training Agreement (while minor)',
+    isCompensable: true
+  },
+  {
+    value: 'SPORTS_LAW',
+    labelHe: 'העברה מכוח חוק הספורט',
+    labelEn: 'Transfer under the Israeli Sports Law',
+    isCompensable: true
+  },
+  {
+    value: 'CLUB_LIQUIDATION',
+    labelHe: 'הפסקת פעילות המועדון עקב צו לפתיחת הליכים / פירוק',
+    labelEn: 'Club Cessation via Insolvency / Liquidation Order',
+    isCompensable: true
+  },
+  {
+    value: 'CLUB_CANCELLED_OR_FAILED_RENEWAL',
+    labelHe: 'המועדון ביטל רישום או לא חידש רישום במועד (פטור — 0 ₪)',
+    labelEn: 'Club canceled or failed to renew registration on time (0 ILS)',
+    isCompensable: false
+  },
+  {
+    value: 'WRITTEN_WAIVER',
+    labelHe: 'ויתור מפורש של המועדון המעביר בכתב (פטור — 0 ₪)',
+    labelEn: 'Explicit Written Waiver by Releasing Club (0 ILS)',
+    isCompensable: false
+  },
+  {
+    value: 'OTHER_EXEMPT',
+    labelHe: 'עילה אחרת ללא זכאות לדמי השבחה (0 ₪)',
+    labelEn: 'Other Non-Qualifying Cause (0 ILS)',
+    isCompensable: false
+  }
+];
 
 export interface LoanPeriod {
   id: string;
@@ -57,43 +124,99 @@ export interface MaleCalculationInput {
   ageInputMode: 'dob' | 'exact_age';
   birthDate: string; // YYYY-MM-DD
   exactAgeAtTransfer: number;
-  transferDate: string; // YYYY-MM-DD
-  // Article 19 eligibility checks
+  transferDate: string; // YYYY-MM-DD (Determining Date)
+  // Article 18 & 19 eligibility checks
+  transferTrigger?: MaleTransferTrigger;
+  isLoanClubOnly?: boolean;
   twoConsecutiveSeasons: boolean;
   playedAtLeast25PctMinutes: boolean;
+  useMinutesPercentages?: boolean;
+  clubLacksMinutesRecords?: boolean;
+  primaryTeamMinutesPct?: number;
+  secondaryTeamMinutesPct?: number;
+  primaryTeamAppearancesPct?: number;
+  secondaryTeamAppearancesPct?: number;
   cancelledOrWaivedInWriting: boolean;
   // Training periods
   periodInputMode: 'dates' | 'manual_days';
   registrationStartDate: string; // YYYY-MM-DD
   registrationEndDate: string;   // YYYY-MM-DD (typically transferDate)
   loanPeriods: LoanPeriod[];
-  yearData: Record<TrainingAgeMale, { manualDays: number; membershipFee: number }>;
+  yearData: Record<TrainingAgeMale, MaleYearSettings>;
+  // June 1 CPI adjustment %
+  cpiAdjustmentPct?: number;
+  // Article 31 (July 2026 Amendment): Bridge / Subsequent Transfer within 10 months
+  hasSubsequentTransferWithin10Months?: boolean;
+  subsequentTransferDate?: string;
+  additionalClubName?: string;
+  additionalClubCategory?: ClubCategory;
 }
+
+export type MaleAgeTrack = 'UNDER_12' | 'AGES_12_15' | 'AGES_15_17' | 'ADULT_17_PLUS' | 'UNKNOWN';
 
 export interface MaleBreakdownRow {
   trainingAge: TrainingAgeMale;
   calendarYear: number;
-  governingCategory: ClubCategory;
+  daysInCalendarYear: number; // 365 or 366
+  governingCategory: MaleTariffCategory;
   annualTariff: number;
   daysInClub: number;
   effectiveRatioDays: number;
-  grossAmount: number;
+  baseProRataAmount: number;
+  receivingMultiplier: number; // 1.0, 0.7, 0.35, or 0
+  afterMultiplierAmount: number;
+  under50PctMinutes: boolean;
+  under50ReductionAmount: number;
+  afterUnder50Amount: number;
+  enteredMembershipFee: number;
   membershipFeeDeduction: number;
   netAmount: number;
+}
+
+export interface MaleBridgeTransferResult {
+  enabled: boolean;
+  within10Months: boolean | null;
+  additionalClubName: string;
+  additionalClubCategory: ClubCategory;
+  directCompensation: number;
+  initialCompensation: number;
+  topUpDifference: number;
+  noteHe: string;
 }
 
 export interface MaleCalculationResult {
   isEligible: boolean;
   disqualificationReasons: string[];
   ageAtTransfer: number | null;
+  ageTrack: MaleAgeTrack;
   governingCategory: ClubCategory;
+  receivingCategory: ClubCategory;
+  receivingMultiplier: number;
+  membershipFeeRule: 'ALL_YEARS' | 'CAT1_TO_CAT1_ONLY' | 'NONE';
+  membershipFeeRuleReasonHe: string;
+  bestPlayingTimePct: number | null;
   rows: MaleBreakdownRow[];
+  totalBaseProRata: number;
+  totalAfterMultiplier: number;
+  totalUnder50Reduction: number;
   totalGrossBeforeFees: number;
   totalMembershipFees: number;
+  subtotalBeforeCpi: number;
+  cpiAdjustmentPct: number;
+  cpiAdjustmentAmount: number;
   finalCompensation: number;
+  bridgeTransfer?: MaleBridgeTransferResult;
 }
 
 // ---------- Date Helpers (UTC-safe calendar day arithmetic) ----------
+
+export function isUtcLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+export function getCalendarYearDays(year: number): number {
+  return isUtcLeapYear(year) ? 366 : 365;
+}
 
 export function parseUtcDate(dateStr: string): Date | null {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
@@ -121,6 +244,26 @@ export function addUtcDays(dateStr: string, days: number): string | null {
   if (!dt) return null;
   const next = new Date(dt.getTime() + days * MS_PER_DAY);
   return formatUtcDateIso(next);
+}
+
+export function isWithinMonthsUtc(
+  startIso: string,
+  endIso: string,
+  months: number
+): boolean | null {
+  const startDt = parseUtcDate(startIso);
+  const endDt = parseUtcDate(endIso);
+  if (!startDt || !endDt) return null;
+  if (endDt.getTime() < startDt.getTime()) return false;
+
+  const targetMonthIndex = startDt.getUTCMonth() + months;
+  const targetYear = startDt.getUTCFullYear() + Math.floor(targetMonthIndex / 12);
+  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const lastDayOfTargetMonth = new Date(Date.UTC(targetYear, normalizedMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(startDt.getUTCDate(), lastDayOfTargetMonth);
+  const limitDt = new Date(Date.UTC(targetYear, normalizedMonth, clampedDay));
+
+  return endDt.getTime() <= limitDt.getTime();
 }
 
 export function calculateExactAge(birthDateStr: string, targetDateStr: string): number | null {
@@ -221,6 +364,11 @@ export function computeCalendarDaysInYear(
   );
 }
 
+export function getMaleTariffCategoryLabelHe(cat: MaleTariffCategory): string {
+  if (cat === 'ACADEMY') return 'אקדמיית ההתאחדות';
+  return getCategoryLabelHe(cat);
+}
+
 export function calculateMaleTrainingCompensation(
   input: MaleCalculationInput
 ): MaleCalculationResult {
@@ -240,47 +388,153 @@ export function calculateMaleTrainingCompensation(
       ? birthDt.getUTCFullYear()
       : transferYear - Math.max(0, ageAtTransfer ?? 0);
 
-  // Article 30(a)(2): Lower category between transferring & receiving club
-  // Category 1 = highest, Category 4 = lowest -> Math.max gives the lower category
+  // Lower category between transferring & receiving club (Category 1 = highest, Category 4 = lowest)
   const governingCategory = Math.max(
     input.transferringCategory,
     input.receivingCategory
   ) as ClubCategory;
 
+  // Step A: Determine age track on the determining date
+  let ageTrack: MaleAgeTrack = 'UNKNOWN';
+  if (ageAtTransfer !== null) {
+    if (ageAtTransfer < 12) ageTrack = 'UNDER_12';
+    else if (ageAtTransfer < 15) ageTrack = 'AGES_12_15';
+    else if (ageAtTransfer < 17) ageTrack = 'AGES_15_17';
+    else ageTrack = 'ADULT_17_PLUS';
+  }
+
+  // Receiving Club Multiplier & Membership Fee Deduction rules (Second Schedule Secs 7-11)
+  let receivingMultiplier = 1.0;
+  let membershipFeeRule: 'ALL_YEARS' | 'CAT1_TO_CAT1_ONLY' | 'NONE' = 'NONE';
+  let membershipFeeRuleReasonHe = 'ללא ניכוי דמי חבר.';
+
+  if (input.receivingCategory === 4) {
+    receivingMultiplier = 0;
+    membershipFeeRule = 'NONE';
+    membershipFeeRuleReasonHe = 'הקבוצה הקולטת בקטגוריה 4 — פטור מלא מתשלום (0 ₪).';
+  } else if (ageTrack === 'AGES_12_15') {
+    receivingMultiplier = 1.0;
+    membershipFeeRule = 'ALL_YEARS';
+    membershipFeeRuleReasonHe =
+      'גיל 12–15 (סעיפים 7–8 לתוספת): 100% מתעריף הקטגוריה הנמוכה בניכוי דמי חבר ששולמו בכל שנת אימון.';
+  } else if (ageTrack === 'AGES_15_17') {
+    if (input.receivingCategory === 1) {
+      receivingMultiplier = 1.0;
+      if (input.transferringCategory === 1) {
+        membershipFeeRule = 'CAT1_TO_CAT1_ONLY';
+        membershipFeeRuleReasonHe =
+          'גיל 15–17 (קטגוריה 1 לקטגוריה 1): 100% מהתעריף בניכוי דמי חבר בפועל (חובת ההוכחה על הקולטת).';
+      } else {
+        membershipFeeRule = 'NONE';
+        membershipFeeRuleReasonHe =
+          'גיל 15–17 (קטגוריה 2/3/4 לקטגוריה 1): 100% מתעריף הקטגוריה הנמוכה — ללא ניכוי דמי חבר.';
+      }
+    } else if (input.receivingCategory === 2) {
+      receivingMultiplier = 0.7;
+      membershipFeeRule = 'NONE';
+      membershipFeeRuleReasonHe =
+        'גיל 15–17 (קולטת קטגוריה 2): 70% מתעריף הקטגוריה הנמוכה — ללא ניכוי דמי חבר.';
+    } else if (input.receivingCategory === 3) {
+      receivingMultiplier = 0.35;
+      membershipFeeRule = 'NONE';
+      membershipFeeRuleReasonHe =
+        'גיל 15–17 (קולטת קטגוריה 3): 35% מתעריף הקטגוריה הנמוכה — ללא ניכוי דמי חבר.';
+    }
+  } else if (ageTrack === 'UNDER_12' || ageTrack === 'ADULT_17_PLUS') {
+    receivingMultiplier = 0;
+  }
+
+  // Section 1: Eligibility & Threshold Validation
   const disqualificationReasons: string[] = [];
+  const trigger: MaleTransferTrigger = input.transferTrigger || 'UNILATERAL_NOTICE';
 
   if (ageAtTransfer !== null && ageAtTransfer < 12) {
     disqualificationReasons.push(
-      'סעיף 19(א): השחקן מתחת לגיל 12 במועד ההעברה — אין זכאות לדמי השבחה (0 ₪).'
+      'סעיף 19: השחקן טרם מלאו לו 12 במועד הקובע — אין זכאות לדמי השבחה (0 ₪).'
     );
   }
+  if (ageAtTransfer !== null && ageAtTransfer >= 17) {
+    disqualificationReasons.push(
+      'תחולת התקנון: השחקן בגיל 17 ומעלה במועד הקובע — תקנון העברת קטינים (בנים מתחת לגיל 17) אינו חל (0 ₪).'
+    );
+  }
+
+  if (trigger === 'CLUB_CANCELLED_OR_FAILED_RENEWAL') {
+    disqualificationReasons.push(
+      'סעיף 18: המועדון המעביר ביטל את רישום השחקן או לא חידש את רישומו במועד — פטור מתשלום (0 ₪).'
+    );
+  } else if (trigger === 'WRITTEN_WAIVER' || input.cancelledOrWaivedInWriting) {
+    disqualificationReasons.push(
+      'סעיף 19: המועדון המעביר ויתר בכתב על הפיצוי או ביטל/לא חידש את הרישום — פטור מתשלום (0 ₪).'
+    );
+  } else if (trigger === 'OTHER_EXEMPT') {
+    disqualificationReasons.push(
+      'סעיף 18: ההעברה אינה נובעת מהסכם הכשרה, הודעת עזיבה חד-צדדית (סעיפים 11–12), חוק הספורט או צו פירוק — 0 ₪.'
+    );
+  }
+
+  if (input.isLoanClubOnly) {
+    disqualificationReasons.push(
+      'סעיף 20: מועדון שבו השחקן היה רשום בהשאלה בלבד אינו זכאי לדמי השבחה (0 ₪).'
+    );
+  }
+
   if (input.receivingCategory === 4) {
     disqualificationReasons.push(
-      'סעיף 19(ה): הקבוצה הקולטת מדורגת בקטגוריה 4 — פטור מלא מתשלום דמי השבחה (0 ₪).'
+      'סעיף 19: הקבוצה הקולטת מדורגת בקטגוריה 4 — פטור מלא מתשלום דמי השבחה (0 ₪).'
     );
   }
+
   if (!input.twoConsecutiveSeasons) {
     disqualificationReasons.push(
-      'סעיף 19: השחקן לא היה רשום בקבוצה המעבירה לפחות שתי עונות משחק רצופות (לא כולל השאלות).'
+      'סעיף 19: השחקן לא היה רשום במועדון המעביר (כולל בהשאלה) לפחות 2 עונות משחק רצופות נכון למועד ההעברה (0 ₪).'
     );
   }
-  if (!input.playedAtLeast25PctMinutes) {
-    disqualificationReasons.push(
-      'סעיף 19: השחקן לא שותף בלפחות 25% מסך הדקות ב-30 משחקי הליגה האחרונים של הקבוצה המעבירה.'
-    );
+
+  let bestPlayingTimePct: number | null = null;
+  let meets25PctThreshold = input.playedAtLeast25PctMinutes;
+  if (input.useMinutesPercentages) {
+    bestPlayingTimePct = input.clubLacksMinutesRecords
+      ? getSeparateBestTeamPct(input.primaryTeamAppearancesPct, input.secondaryTeamAppearancesPct)
+      : getSeparateBestTeamPct(input.primaryTeamMinutesPct, input.secondaryTeamMinutesPct);
+    meets25PctThreshold = (bestPlayingTimePct ?? 0) >= 25;
   }
-  if (input.cancelledOrWaivedInWriting) {
+
+  if (!meets25PctThreshold) {
+    const pctDetail =
+      bestPlayingTimePct !== null ? ` (${bestPlayingTimePct}% בקבוצה הרלוונטית)` : '';
+    const metricLabel = input.clubLacksMinutesRecords
+      ? 'משחקים רשמיים (בהעדר רישומי דקות)'
+      : 'דקות המשחק בליגה (ללא תוספת זמן וזמן פציעות)';
     disqualificationReasons.push(
-      'סעיף 19: הקבוצה המעבירה ביטלה / לא חידשה את רישום השחקן או ויתרה על הפיצוי בכתב.'
+      `סעיף 19: השחקן השתתף בפחות מ-25% מ${metricLabel} ב-30 משחקי הליגה האחרונים${pctDetail} — פטור מתשלום (0 ₪).`
     );
   }
 
   const isEligible = disqualificationReasons.length === 0;
 
+  // Step B, C & D: Calculate Year-by-Year Breakdown
   const rows: MaleBreakdownRow[] = MALE_TRAINING_AGES.map(trainingAge => {
     const calendarYear = birthYear + trainingAge;
-    const annualTariff = MALE_ANNUAL_TARIFFS[governingCategory][trainingAge];
-    const yearEntry = input.yearData[trainingAge] || { manualDays: 0, membershipFee: 0 };
+    const daysInCalendarYear = getCalendarYearDays(calendarYear);
+    const yearEntry: MaleYearSettings = input.yearData[trainingAge] || {
+      manualDays: 0,
+      membershipFee: 0
+    };
+
+    const yearTransferringCat =
+      yearEntry.historicalTransferringCategory ?? input.transferringCategory;
+    const yearReceivingCat =
+      yearEntry.historicalReceivingCategory ?? input.receivingCategory;
+    const lowerYearCat = Math.max(yearTransferringCat, yearReceivingCat) as ClubCategory;
+
+    // Section 5 Academy exception: Academy tariff applies unless transferring between two Category 1 clubs
+    const yearGoverningCategory: MaleTariffCategory =
+      yearEntry.isAcademyYear && !(yearTransferringCat === 1 && yearReceivingCat === 1)
+        ? 'ACADEMY'
+        : lowerYearCat;
+
+    const annualTariff = MALE_ANNUAL_TARIFFS[yearGoverningCategory][trainingAge];
 
     const rawDays =
       input.periodInputMode === 'dates'
@@ -291,50 +545,125 @@ export function calculateMaleTrainingCompensation(
             input.transferDate,
             input.loanPeriods
           )
-        : Math.max(0, Math.min(366, Math.floor(Number(yearEntry.manualDays) || 0)));
+        : Math.max(0, Math.min(daysInCalendarYear, Math.floor(Number(yearEntry.manualDays) || 0)));
 
-    // Cap pro-rata denominator ratio at 365 days (100% of annual tariff for a full year, even in leap years)
-    const effectiveRatioDays = Math.min(rawDays, 365);
-    const grossAmount = isEligible
-      ? Math.round((effectiveRatioDays / 365) * annualTariff)
+    const effectiveRatioDays = Math.min(rawDays, daysInCalendarYear);
+    const baseProRataAmount = isEligible
+      ? Math.round((effectiveRatioDays / daysInCalendarYear) * annualTariff)
       : 0;
 
-    const membershipFeeDeduction = isEligible
-      ? Math.max(0, Math.round(Number(yearEntry.membershipFee) || 0))
+    const afterMultiplierAmount = isEligible
+      ? Math.round(baseProRataAmount * receivingMultiplier)
       : 0;
 
-    const netAmount = isEligible
-      ? Math.max(0, grossAmount - membershipFeeDeduction)
+    // Step D (Second Schedule Sec 4): 50% reduction if <50% league minutes in this specific year
+    const under50PctMinutes = Boolean(yearEntry.under50PctMinutes);
+    const under50ReductionAmount =
+      isEligible && under50PctMinutes ? Math.round(afterMultiplierAmount * 0.5) : 0;
+    const afterUnder50Amount = isEligible
+      ? Math.max(0, afterMultiplierAmount - under50ReductionAmount)
       : 0;
+
+    const enteredMembershipFee = Math.max(0, Math.round(Number(yearEntry.membershipFee) || 0));
+    const applyFeeDeduction = isEligible && membershipFeeRule !== 'NONE';
+    const membershipFeeDeduction = applyFeeDeduction
+      ? Math.min(afterUnder50Amount, enteredMembershipFee)
+      : 0;
+
+    const netAmount = isEligible ? Math.max(0, afterUnder50Amount - membershipFeeDeduction) : 0;
 
     return {
       trainingAge,
       calendarYear,
-      governingCategory,
+      daysInCalendarYear,
+      governingCategory: yearGoverningCategory,
       annualTariff,
       daysInClub: rawDays,
       effectiveRatioDays,
-      grossAmount,
+      baseProRataAmount,
+      receivingMultiplier,
+      afterMultiplierAmount,
+      under50PctMinutes,
+      under50ReductionAmount,
+      afterUnder50Amount,
+      enteredMembershipFee,
       membershipFeeDeduction,
       netAmount
     };
   });
 
-  const totalGrossBeforeFees = rows.reduce((sum, r) => sum + r.grossAmount, 0);
+  const totalBaseProRata = rows.reduce((sum, r) => sum + r.baseProRataAmount, 0);
+  const totalAfterMultiplier = rows.reduce((sum, r) => sum + r.afterMultiplierAmount, 0);
+  const totalUnder50Reduction = rows.reduce((sum, r) => sum + r.under50ReductionAmount, 0);
+  const totalGrossBeforeFees = rows.reduce((sum, r) => sum + r.afterUnder50Amount, 0);
   const totalMembershipFees = rows.reduce((sum, r) => sum + r.membershipFeeDeduction, 0);
-  const finalCompensation = isEligible
-    ? rows.reduce((sum, r) => sum + r.netAmount, 0)
-    : 0;
+  const subtotalBeforeCpi = isEligible ? rows.reduce((sum, r) => sum + r.netAmount, 0) : 0;
+
+  const cpiPct = Number.isFinite(input.cpiAdjustmentPct) ? (input.cpiAdjustmentPct as number) : 0;
+  const cpiAdjustmentAmount = isEligible ? Math.round(subtotalBeforeCpi * (cpiPct / 100)) : 0;
+  const finalCompensation = isEligible ? Math.max(0, subtotalBeforeCpi + cpiAdjustmentAmount) : 0;
+
+  // Step E (Article 31 – July 2026 Amendment): Bridge / Subsequent Transfer within 10 months
+  let bridgeTransfer: MaleBridgeTransferResult | undefined;
+  if (input.hasSubsequentTransferWithin10Months && input.additionalClubCategory) {
+    const within10Months = input.subsequentTransferDate
+      ? isWithinMonthsUtc(input.transferDate, input.subsequentTransferDate, 10)
+      : true;
+    const directRes = calculateMaleTrainingCompensation({
+      ...input,
+      receivingClubName: input.additionalClubName || `קטגוריה ${input.additionalClubCategory}`,
+      receivingCategory: input.additionalClubCategory,
+      hasSubsequentTransferWithin10Months: false
+    });
+    const directCompensation = directRes.finalCompensation;
+    const topUpDifference =
+      within10Months === true ? Math.max(0, directCompensation - finalCompensation) : 0;
+
+    let noteHe = '';
+    if (within10Months === false) {
+      noteHe =
+        'מועד ההעברה הנוספת חורג מ-10 חודשים ממועד ההעברה הראשונה — לא חלה תוספת השלמה לפי סעיף 31.';
+    } else if (topUpDifference > 0) {
+      noteHe = `המועדון הנוסף (${input.additionalClubName || getCategoryLabelHe(input.additionalClubCategory)}) חייב להשלים למועדון המשחרר המקורי את ההפרש בסך ${formatIls(topUpDifference)} (${formatIls(directCompensation)} בהעברה ישירה פחות ${formatIls(finalCompensation)} בהעברה הראשונה).`;
+    } else {
+      noteHe =
+        'לא נוצר הפרש חיובי בהעברה ישירה למועדון הנוסף (סכום ההעברה הישירה אינו גבוה מהסכום הראשוני).';
+    }
+
+    bridgeTransfer = {
+      enabled: true,
+      within10Months,
+      additionalClubName: input.additionalClubName || getCategoryLabelHe(input.additionalClubCategory),
+      additionalClubCategory: input.additionalClubCategory,
+      directCompensation,
+      initialCompensation: finalCompensation,
+      topUpDifference,
+      noteHe
+    };
+  }
 
   return {
     isEligible,
     disqualificationReasons,
     ageAtTransfer,
+    ageTrack,
     governingCategory,
+    receivingCategory: input.receivingCategory,
+    receivingMultiplier,
+    membershipFeeRule,
+    membershipFeeRuleReasonHe,
+    bestPlayingTimePct,
     rows,
+    totalBaseProRata,
+    totalAfterMultiplier,
+    totalUnder50Reduction,
     totalGrossBeforeFees,
     totalMembershipFees,
-    finalCompensation
+    subtotalBeforeCpi,
+    cpiAdjustmentPct: cpiPct,
+    cpiAdjustmentAmount,
+    finalCompensation,
+    bridgeTransfer
   };
 }
 
@@ -347,32 +676,61 @@ export function buildMaleSummaryText(
   result: MaleCalculationResult
 ): string {
   const lines: string[] = [];
-  lines.push('=== סיכום חישוב דמי השבחה (בנים - קטינים) ===');
-  lines.push(`קבוצה מעבירה: ${input.transferringClubName || 'לא צוינה'} (${getCategoryLabelHe(input.transferringCategory)})`);
-  lines.push(`קבוצה קולטת: ${input.receivingClubName || 'לא צוינה'} (${getCategoryLabelHe(input.receivingCategory)})`);
-  lines.push(`קטגוריה קובעת (הנמוכה מבין השתיים - סעיף 30(א)(2)): ${getCategoryLabelHe(result.governingCategory)}`);
-  lines.push(`גיל במועד ההעברה: ${result.ageAtTransfer ?? 'לא ידוע'} | תאריך העברה: ${input.transferDate}`);
+  lines.push('=== סיכום חישוב דמי השבחה (בנים קטינים <17 — תקנון אוגוסט 2026 ותיקון יולי 2026) ===');
+  lines.push(`מועדון משחרר (מעביר): ${input.transferringClubName || 'לא צוין'} (${getCategoryLabelHe(input.transferringCategory)})`);
+  lines.push(`מועדון קולט: ${input.receivingClubName || 'לא צוין'} (${getCategoryLabelHe(input.receivingCategory)})`);
+  lines.push(`קטגוריית בסיס נמוכה מבין השתיים: ${getCategoryLabelHe(result.governingCategory)}`);
+  const trackLabel =
+    result.ageTrack === 'AGES_12_15'
+      ? 'מסלול 1: גיל 12–15 (סעיפים 7–8 לתוספת)'
+      : result.ageTrack === 'AGES_15_17'
+      ? `מסלול 2: גיל 15–17 (מקדם קולטת ${Math.round(result.receivingMultiplier * 100)}%)`
+      : result.ageTrack === 'ADULT_17_PLUS'
+      ? 'גיל 17+ (מחוץ לתחולת תקנון קטינים)'
+      : 'מתחת לגיל 12';
+  lines.push(`גיל במועד הקובע: ${result.ageAtTransfer ?? 'לא ידוע'} (${trackLabel}) | מועד קובע: ${input.transferDate}`);
+  lines.push(`כלל ניכוי דמי חבר: ${result.membershipFeeRuleReasonHe}`);
   lines.push('');
 
   if (!result.isEligible) {
-    lines.push(`סטטוס זכאות: לא זכאי לדמי השבחה (0 ₪)`);
+    lines.push('סטטוס זכאות: פטור / אין זכאות לדמי השבחה (0 ₪)');
     result.disqualificationReasons.forEach(r => lines.push(`• ${r}`));
   } else {
-    lines.push('פירוט לפי שנות אימון קלנדריות:');
+    lines.push('פירוט לפי שנות אימון קלנדריות (1 בינואר – 31 בדצמבר):');
     result.rows.forEach(r => {
-      if (r.daysInClub > 0 || r.netAmount > 0 || r.membershipFeeDeduction > 0) {
+      if (r.daysInClub > 0 || r.netAmount > 0 || r.enteredMembershipFee > 0) {
+        const u50Note = r.under50PctMinutes ? ` | הפחתת 50% (<50% דק'): -${formatIls(r.under50ReductionAmount)}` : '';
         lines.push(
-          `• שנת ${r.calendarYear} (גיל ${r.trainingAge}): ${r.daysInClub} ימים | תעריף ${formatIls(r.annualTariff)} | ברוטו ${formatIls(r.grossAmount)} | ניכוי דמי חבר ${formatIls(r.membershipFeeDeduction)} | נטו ${formatIls(r.netAmount)}`
+          `• ${r.calendarYear} (גיל ${r.trainingAge}): ${r.daysInClub}/${r.daysInCalendarYear} ימים | ${getMaleTariffCategoryLabelHe(r.governingCategory)} | בסיס ${formatIls(r.baseProRataAmount)} | מקדם ${Math.round(r.receivingMultiplier * 100)}% (${formatIls(r.afterMultiplierAmount)})${u50Note} | ניכוי חבר -${formatIls(r.membershipFeeDeduction)} | נטו ${formatIls(r.netAmount)}`
         );
       }
     });
     lines.push('');
-    lines.push(`סה"כ ברוטו לפני ניכוי דמי חבר: ${formatIls(result.totalGrossBeforeFees)}`);
-    lines.push(`סה"כ ניכוי דמי חבר (סעיף 30(ג)): ${formatIls(result.totalMembershipFees)}`);
+    lines.push(`סה"כ בסיס יחסי: ${formatIls(result.totalBaseProRata)}`);
+    lines.push(`לאחר מקדם קולטת (${Math.round(result.receivingMultiplier * 100)}%): ${formatIls(result.totalAfterMultiplier)}`);
+    if (result.totalUnder50Reduction > 0) {
+      lines.push(`הפחתת 50% (<50% דקות בשנה): -${formatIls(result.totalUnder50Reduction)}`);
+    }
+    lines.push(`ניכוי דמי חבר בפועל: -${formatIls(result.totalMembershipFees)}`);
+    if (result.cpiAdjustmentPct !== 0) {
+      lines.push(`הצמדה למדד 1 ביוני (${result.cpiAdjustmentPct}%): ${formatIls(result.cpiAdjustmentAmount)}`);
+    }
   }
 
   lines.push('');
-  lines.push(`סכום פיצוי סופי לתשלום: ${formatIls(result.finalCompensation)}`);
+  lines.push(`סכום דמי השבחה סופי לתשלום: ${formatIls(result.finalCompensation)}`);
+
+  if (result.bridgeTransfer?.enabled) {
+    lines.push('');
+    lines.push('--- סעיף 31 (תיקון יולי 2026): העברה נוספת / העברת גשר בתוך 10 חודשים ---');
+    lines.push(`מועדון נוסף: ${result.bridgeTransfer.additionalClubName} (${getCategoryLabelHe(result.bridgeTransfer.additionalClubCategory)})`);
+    lines.push(`פיצוי בהעברה ישירה למועדון הנוסף: ${formatIls(result.bridgeTransfer.directCompensation)}`);
+    lines.push(`הפרש השלמה לתשלום על ידי המועדון הנוסף: ${formatIls(result.bridgeTransfer.topUpDifference)}`);
+    lines.push(result.bridgeTransfer.noteHe);
+  }
+
+  lines.push('');
+  lines.push('הערה: התעריפים צמודים מדי שנה ב-1 ביוני למדד המחירים לצרכן.');
   return lines.join('\n');
 }
 
@@ -1316,10 +1674,21 @@ export function buildFemaleSummaryText(
 // =====================================================================
 
 export const FEMALE_CPI_STORAGE_KEY = 'aura_female_cpi_pct_v1';
+export const MALE_CPI_STORAGE_KEY = 'aura_male_cpi_pct_v1';
 
 export function getSavedFemaleCpiPct(): number {
   try {
     const raw = localStorage.getItem(FEMALE_CPI_STORAGE_KEY);
+    const num = raw ? Number(raw) : 0;
+    return Number.isFinite(num) ? num : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function getSavedMaleCpiPct(): number {
+  try {
+    const raw = localStorage.getItem(MALE_CPI_STORAGE_KEY);
     const num = raw ? Number(raw) : 0;
     return Number.isFinite(num) ? num : 0;
   } catch {
@@ -1506,17 +1875,40 @@ export function estimatePlayerTrainingCompensation(
     };
   }
 
-  // Male Roster Estimation:
-  // Target transfer destination = Category 1; output FULL GROSS amount with zero deductions
+  // Male Roster Estimation (August 2026 IFA Minors <17 Regulations):
+  // Target transfer destination = Category 1; honors player.maleRegData when configured
   const activeClubs = clubs ?? loadIfaClubs();
   const transferringCategory = lookupClubCategory(player.clubName, activeClubs);
   const seasonStartYears = getPlayingSeasonYearRange(joinedDt!, effectiveTargetDt);
+  const mReg = player.maleRegData;
 
   const registeredSeasons = seasonStartYears.filter(y => {
     const sStart = Date.UTC(y, 6, 1);
     const sEnd = Date.UTC(y + 1, 5, 30);
     return Math.min(effectiveTargetDt.getTime(), sEnd) >= Math.max(joinedDt!.getTime(), sStart);
   }).length;
+
+  const loanPeriods: LoanPeriod[] = (mReg?.loanPeriods || []).map(lp => ({
+    id: lp.id,
+    startDate: lp.startDate,
+    endDate: lp.endDate
+  }));
+
+  const hasMinutesData =
+    mReg?.primaryTeamMinutesPct !== undefined || mReg?.secondaryTeamMinutesPct !== undefined;
+  const hasAppData =
+    mReg?.primaryTeamAppearancesPct !== undefined || mReg?.secondaryTeamAppearancesPct !== undefined;
+  const useMinutesPercentages = Boolean(mReg && (hasMinutesData || hasAppData));
+
+  const buildYearEntry = (age: TrainingAgeMale): MaleYearSettings => {
+    const ov = mReg?.yearOverrides?.[age];
+    return {
+      manualDays: 0,
+      membershipFee: ov?.membershipFee ?? 0,
+      under50PctMinutes: Boolean(ov?.under50PctMinutes),
+      isAcademyYear: Boolean(ov?.isAcademyYear)
+    };
+  };
 
   const maleInput: MaleCalculationInput = {
     transferringClubName: player.clubName,
@@ -1527,27 +1919,38 @@ export function estimatePlayerTrainingCompensation(
     birthDate: player.birthDate,
     exactAgeAtTransfer: player.age,
     transferDate: safeTargetDate,
+    transferTrigger:
+      mReg?.transferTrigger ||
+      (mReg?.hasTrainingAgreement ? 'END_OF_TRAINING_AGREEMENT' : 'UNILATERAL_NOTICE'),
+    isLoanClubOnly: Boolean(mReg?.isLoanClubOnly),
     twoConsecutiveSeasons: registeredSeasons >= 2,
     playedAtLeast25PctMinutes: true,
+    useMinutesPercentages,
+    clubLacksMinutesRecords: Boolean(mReg?.clubLacksMinutesRecords),
+    primaryTeamMinutesPct: mReg?.primaryTeamMinutesPct,
+    secondaryTeamMinutesPct: mReg?.secondaryTeamMinutesPct,
+    primaryTeamAppearancesPct: mReg?.primaryTeamAppearancesPct,
+    secondaryTeamAppearancesPct: mReg?.secondaryTeamAppearancesPct,
     cancelledOrWaivedInWriting: false,
     periodInputMode: 'dates',
     registrationStartDate: joinedIso!,
     registrationEndDate: safeTargetDate,
-    loanPeriods: [],
+    loanPeriods,
+    cpiAdjustmentPct: getSavedMaleCpiPct(),
     yearData: {
-      12: { manualDays: 0, membershipFee: 0 },
-      13: { manualDays: 0, membershipFee: 0 },
-      14: { manualDays: 0, membershipFee: 0 },
-      15: { manualDays: 0, membershipFee: 0 },
-      16: { manualDays: 0, membershipFee: 0 },
-      17: { manualDays: 0, membershipFee: 0 }
+      12: buildYearEntry(12),
+      13: buildYearEntry(13),
+      14: buildYearEntry(14),
+      15: buildYearEntry(15),
+      16: buildYearEntry(16),
+      17: buildYearEntry(17)
     }
   };
 
   const res = calculateMaleTrainingCompensation(maleInput);
   return {
     status: 'calculated',
-    amountIls: res.totalGrossBeforeFees,
+    amountIls: res.finalCompensation,
     governingCategory: res.governingCategory,
     isEligible: res.isEligible,
     reason: res.disqualificationReasons[0],

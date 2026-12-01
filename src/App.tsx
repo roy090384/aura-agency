@@ -2288,6 +2288,7 @@ export default function App() {
         {activeTab === 'compensation' && permissions.canViewPlayers && (
           <TrainingCompensationView
             femalePlayers={players}
+            malePlayers={malePlayers}
             defaultTransferDate={nextTransferWindowDate}
             language={language}
           />

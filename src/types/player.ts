@@ -203,6 +203,46 @@ export interface FemalePlayerRegulationData {
   youthNtMatchesLast2Yrs?: number;
 }
 
+export type MaleTransferTrigger =
+  | 'END_OF_TRAINING_AGREEMENT'
+  | 'UNILATERAL_NOTICE'
+  | 'SPORTS_LAW'
+  | 'CLUB_LIQUIDATION'
+  | 'CLUB_CANCELLED_OR_FAILED_RENEWAL'
+  | 'WRITTEN_WAIVER'
+  | 'OTHER_EXEMPT';
+
+export type MaleTariffCategory = 1 | 2 | 3 | 4 | 'ACADEMY';
+
+export interface MaleYearSettings {
+  manualDays: number;
+  membershipFee: number;
+  under50PctMinutes?: boolean;
+  isAcademyYear?: boolean;
+  historicalTransferringCategory?: 1 | 2 | 3 | 4;
+  historicalReceivingCategory?: 1 | 2 | 3 | 4;
+}
+
+export interface MalePlayerRegulationData {
+  transferTrigger?: MaleTransferTrigger;
+  isLoanClubOnly?: boolean;
+  hasTrainingAgreement?: boolean;
+  trainingAgreementExpiryDate?: string;
+  loanPeriods?: FemaleLoanPeriod[];
+  clubLacksMinutesRecords?: boolean;
+  primaryTeamMinutesPct?: number;
+  secondaryTeamMinutesPct?: number;
+  primaryTeamAppearancesPct?: number;
+  secondaryTeamAppearancesPct?: number;
+  yearOverrides?: Partial<Record<12 | 13 | 14 | 15 | 16 | 17, {
+    under50PctMinutes?: boolean;
+    isAcademyYear?: boolean;
+    membershipFee?: number;
+    historicalTransferringCategory?: 1 | 2 | 3 | 4;
+    historicalReceivingCategory?: 1 | 2 | 3 | 4;
+  }>>;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -236,6 +276,7 @@ export interface Player {
   goalInvolvementTarget?: number;
   trainingAgreement?: TrainingAgreementData;
   femaleRegData?: FemalePlayerRegulationData;
+  maleRegData?: MalePlayerRegulationData;
   createdAt: string;
 }
 

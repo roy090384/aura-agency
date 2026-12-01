@@ -313,6 +313,11 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                           {t.estimatedAsOf.replace('{date}', formatDatePretty(compEst.targetDate))} ·{' '}
                           {rosterType === 'male' ? t.cat1GrossLabel : t.women50ThresholdLabel}
                         </span>
+                        {compEst.status === 'calculated' && !compEst.isEligible && compEst.reason && (
+                          <span className="text-[10px] text-rose-600 dark:text-rose-400 block mt-1 leading-snug">
+                            {compEst.reason}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );

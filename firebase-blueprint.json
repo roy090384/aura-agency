@@ -37,6 +37,7 @@
         "goalInvolvementTarget": { "type": "number" },
         "trainingAgreement": { "type": "object" },
         "femaleRegData": { "type": "object", "description": "September 2026 IFA Female Players transfer status, loan history, minutes/appearances metrics, per-season training history, academy and national team data." },
+        "maleRegData": { "type": "object", "description": "August 2026 IFA Male Minors (<17) transfer trigger, loan history, minutes/appearances metrics, academy years, and per-year fee/minutes settings." },
         "userId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "maxLength": 64 }
       },
