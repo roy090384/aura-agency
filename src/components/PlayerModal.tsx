@@ -26,7 +26,7 @@ import { MaleClubSelect } from './MaleClubSelect';
 import { calculateAgeFromBirthDate } from '../utils/birthdayAlerts';
 import { formatDatePretty } from '../utils/contractAlerts';
 import { formatCurrencyAmount } from '../utils/currency';
-import { loadIfaClubs } from '../data/ifaClubs';
+import { loadIfaClubs, lookupClubCategory } from '../data/ifaClubs';
 import {
   estimatePlayerTrainingCompensation,
   formatIls,
@@ -707,14 +707,21 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                           <span className="truncate">{t.estTrainingCompensation}:</span>
                         </span>
                         {liveEstimate.status === 'calculated' ? (
-                          <div className="font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400">
-                            {formatCurrencyAmount(liveEstimate.amountIls, 'ILS', currency)}
-                            {currency !== 'ILS' && (
-                              <span className="text-[10px] font-normal text-slate-500 ml-1 rtl:ml-0 rtl:mr-1">
-                                ({formatIls(liveEstimate.amountIls)})
-                              </span>
+                          <>
+                            <div className="font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400">
+                              {formatCurrencyAmount(liveEstimate.amountIls, 'ILS', currency)}
+                              {currency !== 'ILS' && (
+                                <span className="text-[10px] font-normal text-slate-500 ml-1 rtl:ml-0 rtl:mr-1">
+                                  ({formatIls(liveEstimate.amountIls)})
+                                </span>
+                              )}
+                            </div>
+                            {!liveEstimate.isEligible && liveEstimate.reason && (
+                              <div className="text-[10px] text-amber-700 dark:text-amber-400 leading-snug mt-0.5">
+                                {liveEstimate.reason}
+                              </div>
                             )}
-                          </div>
+                          </>
                         ) : (
                           <div className="text-[10px] text-amber-600 dark:text-amber-400">
                             {t.missingJoinedClubForComp}
@@ -1758,6 +1765,13 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                           ? 'הגדרות לפי שנת גיל (אקדמיית ההתאחדות, הפחתת <50% דקות ודמי חבר)'
                           : 'Per-Age Settings (IFA Academy, <50% Minutes Reduction & Membership Fees)'}
                       </div>
+                      {lookupClubCategory(clubName, clubs) === 1 && (
+                        <div className="text-[10px] text-amber-700 dark:text-amber-400">
+                          {isHe
+                            ? 'שים לב: המועדון הנוכחי מסווג בקטגוריה 1 — באומדן המהיר (מול יעד קטגוריה 1), תעריף האקדמיה מוחרג בהעברות מקט׳ 1 לקט׳ 1, אך יחול במחשבון המלא בהעברה לקט׳ 2–3.'
+                            : 'Note: Current club is Category 1 — quick estimate assumes a Category 1 destination where Academy tariff is excluded (Cat 1 → Cat 1); it still applies to Cat 2–3 transfers in the full calculator.'}
+                        </div>
+                      )}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {MALE_TRAINING_AGES.map(yrAge => {
                           const ov = maleRegData.yearOverrides?.[yrAge] || {};

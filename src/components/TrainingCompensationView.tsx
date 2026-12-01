@@ -83,7 +83,7 @@ const createDefaultMaleInput = (
   savedMaleCpi: number,
   defaultTransferDate?: string
 ): MaleCalculationInput => {
-  const transferringName = 'הפועל רעננה';
+  const transferringName = 'הפועל כפר סבא';
   const receivingName = 'מכבי תל אביב';
   const tDate = defaultTransferDate || getTodayIso();
   return {
@@ -1402,6 +1402,12 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                         const calYear = row?.calendarYear;
                         const yearDays = calYear ? getCalendarYearDays(calYear) : 365;
                         const feeDisabled = maleResult.membershipFeeRule === 'NONE';
+                        const yearTransferringCat =
+                          entry.historicalTransferringCategory ?? effectiveMaleInput.transferringCategory;
+                        const yearReceivingCat =
+                          entry.historicalReceivingCategory ?? effectiveMaleInput.receivingCategory;
+                        const isAcademyExemptCat1To1 =
+                          yearTransferringCat === 1 && yearReceivingCat === 1;
                         return (
                           <tr key={age} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                             <td className="py-2 px-2.5 font-mono-tabular whitespace-nowrap">
@@ -1470,6 +1476,21 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                                 />
                                 <span>אקדמיית ההתאחדות</span>
                               </label>
+                              {entry.isAcademyYear && isAcademyExemptCat1To1 && (
+                                <div className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                                  מוחרג בקט׳ 1 ← קט׳ 1 (נשאר קט׳ 1)
+                                </div>
+                              )}
+                              {entry.isAcademyYear && !isAcademyExemptCat1To1 && (
+                                <div className="text-[10px] font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                  תעריף אקדמיה פעיל ({formatIls(MALE_ANNUAL_TARIFFS.ACADEMY[age])})
+                                </div>
+                              )}
+                              {!entry.isAcademyYear && isAcademyExemptCat1To1 && (
+                                <div className="text-[10px] text-slate-400 whitespace-nowrap">
+                                  בקט׳ 1←1 חל תעריף קט׳ 1
+                                </div>
+                              )}
                             </td>
                             <td className="py-2 px-2.5 text-center">
                               <input
@@ -2669,7 +2690,13 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
                           <td className="py-2 px-2 whitespace-nowrap">
                             {row.daysInClub}/{row.daysInCalendarYear}
                           </td>
-                          <td className="py-2 px-2 font-sans whitespace-nowrap">
+                          <td
+                            className={`py-2 px-2 font-sans whitespace-nowrap ${
+                              row.governingCategory === 'ACADEMY'
+                                ? 'font-bold text-emerald-700 dark:text-emerald-400'
+                                : ''
+                            }`}
+                          >
                             {row.governingCategory === 'ACADEMY'
                               ? 'אקדמיה'
                               : `קט׳ ${row.governingCategory}`}
