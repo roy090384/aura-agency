@@ -17,10 +17,11 @@ import {
   getYouthBadgeColor,
   YOUTH_CATEGORY_LABELS 
 } from '../translations/translations';
-import { convertMarketValueString, formatCurrencyAmount } from '../utils/currency';
+import { formatCurrencyAmount } from '../utils/currency';
 import { loadIfaClubs } from '../data/ifaClubs';
 import {
   estimatePlayerTrainingCompensation,
+  resolvePlayerMarketValuation,
   evaluateFemaleMinorTransferEligibility,
   formatIls,
   getDefaultNextTransferWindowDate,
@@ -188,7 +189,8 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
   const handleExportCSV = () => {
     const headers = ['ID', 'Name', 'Age Category', 'Age', 'Nationality', 'Club', 'League', 'Joined Current Club', 'Player Phone', 'Accompanying Parent', 'Assigned Agent', 'Position', 'Status', 'Contract Expiry', 'Days Remaining', 'Market Value', `Est. Training Compensation (${nextTransferWindowDate})`, 'Agency Fee %'];
     const rows = filteredPlayers.map(p => {
-      const compEst = estimatePlayerTrainingCompensation(p, rosterType, nextTransferWindowDate, clubs, femaleCpiPct);
+      const valResolved = resolvePlayerMarketValuation(p, rosterType, nextTransferWindowDate, currency, clubs, femaleCpiPct);
+      const compEst = valResolved.compEst;
       const compStr = compEst.status === 'calculated'
         ? formatCurrencyAmount(compEst.amountIls, 'ILS', currency)
         : 'N/A';
@@ -208,7 +210,7 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
         p.status,
         p.contractExpiryDate,
         getContractDaysRemaining(p.contractExpiryDate),
-        `"${convertMarketValueString(p.marketValue, currency)}"`,
+        `"${valResolved.displayValue}"`,
         `"${compStr}"`,
         `${p.agencyFeePct}%`
       ];
@@ -744,35 +746,37 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
 
                       {/* Market Value & Est. Training Compensation */}
                       <td className="py-3 px-4 text-right rtl:text-left">
-                        <div className="font-mono-tabular font-bold text-slate-900 dark:text-white">
-                          {convertMarketValueString(player.marketValue, currency)}
-                        </div>
                         {(() => {
-                          const compEst = estimatePlayerTrainingCompensation(player, rosterType, nextTransferWindowDate, clubs, femaleCpiPct);
-                          if (compEst.status !== 'calculated') {
-                            return (
-                              <div className="text-[10px] text-slate-400 mt-0.5">
-                                {t.missingJoinedClubForComp}
-                              </div>
-                            );
-                          }
+                          const valResolved = resolvePlayerMarketValuation(player, rosterType, nextTransferWindowDate, currency, clubs, femaleCpiPct);
+                          const compEst = valResolved.compEst;
                           return (
-                            <div
-                              className="mt-1 inline-flex flex-col items-end rtl:items-start"
-                              title={compEst.reason || t.estimatedAsOf.replace('{date}', formatDatePretty(compEst.targetDate))}
-                            >
-                              <span className="text-[11px] font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400">
-                                {t.estTrainingCompensation}: {formatCurrencyAmount(compEst.amountIls, 'ILS', currency)}
-                                {currency !== 'ILS' && (
-                                  <span className="text-[10px] font-normal text-slate-400 ml-1 rtl:ml-0 rtl:mr-1">
-                                    ({formatIls(compEst.amountIls)})
+                            <>
+                              <div className="font-mono-tabular font-bold text-slate-900 dark:text-white">
+                                {valResolved.displayValue}
+                              </div>
+                              {compEst.status !== 'calculated' ? (
+                                <div className="text-[10px] text-slate-400 mt-0.5">
+                                  {t.missingJoinedClubForComp}
+                                </div>
+                              ) : (
+                                <div
+                                  className="mt-1 inline-flex flex-col items-end rtl:items-start"
+                                  title={compEst.reason || t.estimatedAsOf.replace('{date}', formatDatePretty(compEst.targetDate))}
+                                >
+                                  <span className="text-[11px] font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400">
+                                    {t.estTrainingCompensation}: {formatCurrencyAmount(compEst.amountIls, 'ILS', currency)}
+                                    {currency !== 'ILS' && (
+                                      <span className="text-[10px] font-normal text-slate-400 ml-1 rtl:ml-0 rtl:mr-1">
+                                        ({formatIls(compEst.amountIls)})
+                                      </span>
+                                    )}
                                   </span>
-                                )}
-                              </span>
-                              <span className="text-[10px] text-slate-400">
-                                {t.estimatedAsOf.replace('{date}', formatDatePretty(compEst.targetDate))}
-                              </span>
-                            </div>
+                                  <span className="text-[10px] text-slate-400">
+                                    {t.estimatedAsOf.replace('{date}', formatDatePretty(compEst.targetDate))}
+                                  </span>
+                                </div>
+                              )}
+                            </>
                           );
                         })()}
                       </td>
@@ -984,13 +988,14 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                     )}
                     {/* Market Valuation Box (with Est. Training Compensation) */}
                     {(() => {
-                      const compEst = estimatePlayerTrainingCompensation(player, rosterType, nextTransferWindowDate, clubs, femaleCpiPct);
+                      const valResolved = resolvePlayerMarketValuation(player, rosterType, nextTransferWindowDate, currency, clubs, femaleCpiPct);
+                      const compEst = valResolved.compEst;
                       return (
                         <div className="mt-2 p-2.5 rounded-md bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-700/80 space-y-1">
                           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
                             <span>{t.thMarketValue}:</span>
                             <strong className="text-emerald-700 dark:text-emerald-400 font-mono-tabular">
-                              {convertMarketValueString(player.marketValue, currency)}
+                              {valResolved.displayValue}
                             </strong>
                           </div>
                           <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">

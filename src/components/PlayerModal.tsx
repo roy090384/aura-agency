@@ -29,6 +29,8 @@ import { formatCurrencyAmount } from '../utils/currency';
 import { loadIfaClubs, lookupClubCategory } from '../data/ifaClubs';
 import {
   estimatePlayerTrainingCompensation,
+  resolvePlayerMarketValuation,
+  hasCustomMarketValueOverride,
   formatIls,
   getDefaultNextTransferWindowDate,
   getSavedFemaleCpiPct,
@@ -127,7 +129,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
   const [contractExpiryDate, setContractExpiryDate] = useState(defaultExpiry.toISOString().split('T')[0]);
 
   const [status, setStatus] = useState<PlayerStatus>('Active');
-  const [marketValue, setMarketValue] = useState(isMale ? '€150,000' : '€450,000');
+  const [marketValue, setMarketValue] = useState('');
+  const [marketValueManual, setMarketValueManual] = useState(false);
   const [agencyFeePct, setAgencyFeePct] = useState<number>(10);
   const [representationType, setRepresentationType] = useState<'Exclusive' | 'Co-representation' | 'Commercial Only'>('Exclusive');
   const [contactEmail, setContactEmail] = useState('');
@@ -143,6 +146,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
 
   useEffect(() => {
     if (playerToEdit) {
+      const hasManualOverride = hasCustomMarketValueOverride(playerToEdit);
       setName(playerToEdit.name);
       setPhotoUrl(playerToEdit.photoUrl || '');
       setAge(playerToEdit.age);
@@ -159,7 +163,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       setJoinedCurrentClubDate(playerToEdit.joinedCurrentClubDate || '');
       setContractExpiryDate(playerToEdit.contractExpiryDate);
       setStatus(playerToEdit.status);
-      setMarketValue(playerToEdit.marketValue);
+      setMarketValueManual(hasManualOverride);
+      setMarketValue(hasManualOverride ? playerToEdit.marketValue : '');
       setAgencyFeePct(playerToEdit.agencyFeePct);
       setRepresentationType(playerToEdit.representationType);
       setContactEmail(playerToEdit.contactEmail || '');
@@ -191,7 +196,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       nextYear.setFullYear(nextYear.getFullYear() + 2);
       setContractExpiryDate(nextYear.toISOString().split('T')[0]);
       setStatus('Active');
-      setMarketValue(isMale ? '€150,000' : '€450,000');
+      setMarketValueManual(false);
+      setMarketValue('');
       setAgencyFeePct(10);
       setRepresentationType('Exclusive');
       setContactEmail('');
@@ -207,6 +213,86 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
     }
   }, [playerToEdit, isOpen, isMale, agents]);
 
+  const draftPlayerForValuation = useMemo<Player>(
+    () => ({
+      id: playerToEdit?.id || 'draft',
+      name,
+      photoUrl,
+      age: Number(age) || 0,
+      birthDate,
+      nationality,
+      countryCode,
+      clubName,
+      league,
+      position,
+      youthCategory,
+      jerseyNumber: Number(jerseyNumber) || 0,
+      dominantFoot,
+      contractStartDate,
+      contractExpiryDate,
+      joinedCurrentClubDate,
+      status,
+      marketValue,
+      marketValueManual,
+      agencyFeePct: Number(agencyFeePct) || 10,
+      representationType,
+      contactEmail,
+      contactPhone,
+      parentName,
+      assignedAgent,
+      videoHighlightsUrl,
+      notes,
+      femaleRegData: !isMale ? femaleRegData : undefined,
+      maleRegData: isMale ? maleRegData : undefined,
+      createdAt: playerToEdit?.createdAt || new Date().toISOString()
+    }),
+    [
+      playerToEdit,
+      name,
+      photoUrl,
+      age,
+      birthDate,
+      nationality,
+      countryCode,
+      clubName,
+      league,
+      position,
+      youthCategory,
+      jerseyNumber,
+      dominantFoot,
+      contractStartDate,
+      contractExpiryDate,
+      joinedCurrentClubDate,
+      status,
+      marketValue,
+      marketValueManual,
+      agencyFeePct,
+      representationType,
+      contactEmail,
+      contactPhone,
+      parentName,
+      assignedAgent,
+      videoHighlightsUrl,
+      notes,
+      isMale,
+      femaleRegData,
+      maleRegData
+    ]
+  );
+
+  const resolvedValuation = useMemo(
+    () =>
+      resolvePlayerMarketValuation(
+        draftPlayerForValuation,
+        rosterType,
+        nextTransferWindowDate,
+        currency,
+        clubs,
+        femaleCpiPct
+      ),
+    [draftPlayerForValuation, rosterType, nextTransferWindowDate, currency, clubs, femaleCpiPct]
+  );
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -215,6 +301,9 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       alert('Please fill in the player name and current club.');
       return;
     }
+
+    const useCustomValue =
+      resolvedValuation.canCustomize && marketValueManual && Boolean(marketValue.trim());
 
     const savedPlayer: Player = {
       id: playerToEdit ? playerToEdit.id : `${isMale ? 'mply' : 'ply'}-${Date.now()}`,
@@ -234,7 +323,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       contractExpiryDate,
       joinedCurrentClubDate: joinedCurrentClubDate.trim() || undefined,
       status,
-      marketValue: marketValue.trim() || (isMale ? '€150,000' : '€300,000'),
+      marketValue: useCustomValue ? marketValue.trim() : resolvedValuation.rawIlsString,
+      marketValueManual: useCustomValue,
       agencyFeePct: Number(agencyFeePct) || 10,
       representationType,
       contactEmail: contactEmail.trim(),
@@ -651,54 +741,59 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Market Valuation
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Market Valuation
+                  </label>
+                  {resolvedValuation.canCustomize && marketValueManual && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMarketValueManual(false);
+                        setMarketValue('');
+                      }}
+                      className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      {language === 'he' ? 'אפס להערכת דמי השבחה' : 'Reset to Auto'}
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
-                  placeholder="e.g. €650,000"
-                  value={marketValue}
-                  onChange={e => setMarketValue(e.target.value)}
-                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono-tabular"
+                  placeholder={resolvedValuation.displayValue}
+                  value={
+                    !resolvedValuation.canCustomize || !marketValueManual
+                      ? resolvedValuation.displayValue
+                      : marketValue
+                  }
+                  disabled={!resolvedValuation.canCustomize}
+                  readOnly={!resolvedValuation.canCustomize}
+                  onChange={e => {
+                    if (!resolvedValuation.canCustomize) return;
+                    setMarketValueManual(true);
+                    setMarketValue(e.target.value);
+                  }}
+                  className={`w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-700 font-mono-tabular ${
+                    resolvedValuation.canCustomize
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white'
+                      : 'bg-slate-100 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 cursor-not-allowed'
+                  }`}
                 />
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                  {!resolvedValuation.canCustomize
+                    ? language === 'he'
+                      ? 'אוטומטי מדמי השבחה (ניתן לשינוי ידני רק מעל גיל 17)'
+                      : 'Auto-synced to Est. Training Compensation (editable only over age 17)'
+                    : marketValueManual
+                    ? language === 'he'
+                      ? 'ערך מותאם אישית (מעל גיל 17)'
+                      : 'Custom valuation (over age 17)'
+                    : language === 'he'
+                    ? 'ברירת מחדל מדמי השבחה — ניתן לשנות מעל גיל 17'
+                    : 'Defaulting to Est. Training Compensation — editable (over 17)'}
+                </div>
                 {(() => {
-                  const liveEstimate = estimatePlayerTrainingCompensation(
-                    {
-                      id: playerToEdit?.id || 'draft',
-                      name,
-                      photoUrl,
-                      age,
-                      birthDate,
-                      nationality,
-                      countryCode,
-                      clubName,
-                      league,
-                      position,
-                      youthCategory,
-                      jerseyNumber,
-                      dominantFoot,
-                      contractStartDate,
-                      contractExpiryDate,
-                      joinedCurrentClubDate,
-                      status,
-                      marketValue,
-                      agencyFeePct,
-                      representationType,
-                      contactEmail,
-                      contactPhone,
-                      parentName,
-                      assignedAgent,
-                      videoHighlightsUrl,
-                      notes,
-                      femaleRegData: !isMale ? femaleRegData : undefined,
-                      maleRegData: isMale ? maleRegData : undefined,
-                      createdAt: playerToEdit?.createdAt || new Date().toISOString()
-                    },
-                    rosterType,
-                    nextTransferWindowDate,
-                    clubs,
-                    femaleCpiPct
-                  );
+                  const liveEstimate = resolvedValuation.compEst;
                   return (
                     <div className="mt-1.5 px-2.5 py-1.5 rounded-md bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 text-[11px] flex items-center justify-between gap-2">
                       <div className="min-w-0">
@@ -731,16 +826,6 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                           {t.estimatedAsOf.replace('{date}', formatDatePretty(liveEstimate.targetDate))}
                         </div>
                       </div>
-                      {liveEstimate.status === 'calculated' && (
-                        <button
-                          type="button"
-                          onClick={() => setMarketValue(formatCurrencyAmount(liveEstimate.amountIls, 'ILS', currency))}
-                          className="px-2 py-1 text-[10px] font-bold rounded bg-emerald-700 hover:bg-emerald-800 text-white shrink-0 transition-colors"
-                          title={language === 'he' ? 'הזן ערך זה לשווי השוק' : 'Use as Market Valuation'}
-                        >
-                          {language === 'he' ? 'הזן' : 'Use'}
-                        </button>
-                      )}
                     </div>
                   );
                 })()}

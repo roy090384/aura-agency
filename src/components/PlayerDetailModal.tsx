@@ -14,9 +14,9 @@ import {
   POSITION_TRANSLATIONS, 
   getYouthBadgeColor 
 } from '../translations/translations';
-import { convertMarketValueString, formatCurrencyAmount } from '../utils/currency';
+import { formatCurrencyAmount } from '../utils/currency';
 import {
-  estimatePlayerTrainingCompensation,
+  resolvePlayerMarketValuation,
   evaluateFemaleMinorTransferEligibility,
   formatIls,
   getDefaultNextTransferWindowDate,
@@ -274,19 +274,21 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
 
                 {/* Market Valuation Box (includes Est. Training Compensation) */}
                 {(() => {
-                  const compEst = estimatePlayerTrainingCompensation(
+                  const valResolved = resolvePlayerMarketValuation(
                     player,
                     rosterType,
                     nextTransferWindowDate,
+                    currency,
                     undefined,
                     getSavedFemaleCpiPct()
                   );
+                  const compEst = valResolved.compEst;
                   return (
                     <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 col-span-2 sm:col-span-3">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-[11px] text-slate-500 block">Market Valuation</span>
                         <strong className="text-sm text-emerald-700 dark:text-emerald-400 font-mono-tabular">
-                          {convertMarketValueString(player.marketValue, currency)}
+                          {valResolved.displayValue}
                         </strong>
                       </div>
                       <div className="mt-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/70">

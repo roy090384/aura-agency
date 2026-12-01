@@ -1,6 +1,8 @@
 import { ClubCategory, IfaClub, getCategoryLabelHe, loadIfaClubs, lookupClubCategory } from '../data/ifaClubs';
+import { convertMarketValueString, formatCurrencyAmount } from './currency';
 import {
   Player,
+  Currency,
   FemaleAgeBracket,
   FemaleParticipationTier,
   WomenLeagueTier,
@@ -1956,5 +1958,115 @@ export function estimatePlayerTrainingCompensation(
     reason: res.disqualificationReasons[0],
     targetDate: safeTargetDate,
     seasonsCount: registeredSeasons
+  };
+}
+
+// =====================================================================
+// MARKET VALUATION AUTO-SYNC & AGE > 17 OVERRIDE RESOLVER
+// =====================================================================
+
+const LEGACY_PLACEHOLDER_MARKET_VALUES = new Set([
+  '',
+  '€150,000',
+  '€300,000',
+  '€350,000',
+  '€450,000',
+  '€500,000'
+]);
+
+export function getEffectivePlayerAge(
+  player: { birthDate?: string; age?: number },
+  referenceDateIso?: string
+): number {
+  const refIso = referenceDateIso || new Date().toISOString().split('T')[0];
+  if (player.birthDate) {
+    const exact = calculateExactAge(player.birthDate, refIso);
+    if (exact !== null) return exact;
+  }
+  return Number.isFinite(player.age) ? Number(player.age) : 0;
+}
+
+/**
+ * Only players strictly over 17 years old (18+) may have a manually customized Market Valuation.
+ * Players age 17 and under automatically show the estimated training compensation.
+ */
+export function canCustomizeMarketValue(
+  player: { birthDate?: string; age?: number },
+  referenceDateIso?: string
+): boolean {
+  return getEffectivePlayerAge(player, referenceDateIso) > 17;
+}
+
+export function isLegacyPlaceholderMarketValue(raw?: string): boolean {
+  return LEGACY_PLACEHOLDER_MARKET_VALUES.has((raw || '').trim());
+}
+
+export function hasCustomMarketValueOverride(player: {
+  birthDate?: string;
+  age?: number;
+  marketValue?: string;
+  marketValueManual?: boolean;
+}): boolean {
+  if (!canCustomizeMarketValue(player)) return false;
+  if (player.marketValueManual !== undefined) {
+    return Boolean(player.marketValueManual);
+  }
+  return !isLegacyPlaceholderMarketValue(player.marketValue);
+}
+
+export interface ResolvedMarketValuation {
+  effectiveAge: number;
+  canCustomize: boolean;
+  isManual: boolean;
+  displayValue: string;
+  rawIlsString: string;
+  compEst: PlayerCompensationEstimate;
+}
+
+export function resolvePlayerMarketValuation(
+  player: Player,
+  rosterType: 'female' | 'male',
+  targetWindowDate: string,
+  currency: Currency = 'EUR',
+  clubs?: IfaClub[],
+  femaleCpiPct?: number,
+  precomputedCompEst?: PlayerCompensationEstimate
+): ResolvedMarketValuation {
+  const compEst =
+    precomputedCompEst ??
+    estimatePlayerTrainingCompensation(player, rosterType, targetWindowDate, clubs, femaleCpiPct);
+  const effectiveAge = getEffectivePlayerAge(player);
+  const canCustomize = effectiveAge > 17;
+  const isManual = hasCustomMarketValueOverride(player);
+
+  if (isManual && player.marketValue && player.marketValue.trim()) {
+    return {
+      effectiveAge,
+      canCustomize,
+      isManual: true,
+      displayValue: convertMarketValueString(player.marketValue, currency),
+      rawIlsString: player.marketValue.trim(),
+      compEst
+    };
+  }
+
+  if (compEst.status === 'calculated') {
+    return {
+      effectiveAge,
+      canCustomize,
+      isManual: false,
+      displayValue: formatCurrencyAmount(compEst.amountIls, 'ILS', currency),
+      rawIlsString: formatIls(compEst.amountIls),
+      compEst
+    };
+  }
+
+  return {
+    effectiveAge,
+    canCustomize,
+    isManual: false,
+    displayValue: '—',
+    rawIlsString: '0 ₪',
+    compEst
   };
 }

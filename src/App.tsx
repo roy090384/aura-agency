@@ -1703,9 +1703,7 @@ export default function App() {
     const expiry = new Date();
     expiry.setFullYear(expiry.getFullYear() + 2);
 
-    const calculatedMarketVal = isMale
-      ? (prospect.scope === 'International' ? '€300,000' : '€150,000')
-      : (prospect.scope === 'International' ? '€500,000' : '€350,000');
+    const calculatedMarketVal = '0 ₪';
 
     const defaultYouth: YouthCategory =
       prospect.youthCategory ||
@@ -1739,6 +1737,7 @@ export default function App() {
       contractExpiryDate: expiry.toISOString().split('T')[0],
       status: 'Active',
       marketValue: calculatedMarketVal,
+      marketValueManual: false,
       agencyFeePct: 10,
       representationType: 'Exclusive',
       assignedAgent: prospect.assignedAgent || agents[0]?.name || 'Roy Shpitalnik',

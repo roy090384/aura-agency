@@ -262,7 +262,8 @@ export interface Player {
   contractExpiryDate: string; // YYYY-MM-DD
   joinedCurrentClubDate?: string; // YYYY-MM-DD or YYYY-MM
   status: PlayerStatus;
-  marketValue: string; // e.g. "€450,000"
+  marketValue: string; // e.g. "€450,000" or auto-synced ILS string
+  marketValueManual?: boolean; // true only if user manually overrode Market Valuation for a player > 17
   agencyFeePct: number; // e.g. 10%
   representationType: 'Exclusive' | 'Co-representation' | 'Commercial Only';
   contactEmail?: string;

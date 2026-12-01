@@ -24,6 +24,7 @@
         "joinedCurrentClubDate": { "type": "string", "maxLength": 32 },
         "status": { "type": "string", "maxLength": 32 },
         "marketValue": { "type": "string", "maxLength": 64 },
+        "marketValueManual": { "type": "boolean" },
         "agencyFeePct": { "type": "number" },
         "representationType": { "type": "string", "maxLength": 32 },
         "contactEmail": { "type": "string", "maxLength": 128 },
