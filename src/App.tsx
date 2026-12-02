@@ -1257,6 +1257,47 @@ export default function App() {
     }
   };
 
+  const handleSavePlayerNotes = (
+    playerId: string,
+    rosterType: 'female' | 'male',
+    notesText: string
+  ) => {
+    if (currentUser && !permissions.canEditPlayers) {
+      showToast(language === 'he' ? 'אין לך הרשאה לעדכן הערות.' : 'You do not have permission to edit notes.');
+      return;
+    }
+    const sourceList = rosterType === 'male' ? malePlayers : players;
+    const existingPlayer = sourceList.find(p => p.id === playerId);
+    if (!existingPlayer) return;
+
+    const updatedPlayer: Player = {
+      ...existingPlayer,
+      notes: notesText.slice(0, 4096)
+    };
+
+    if (rosterType === 'male') {
+      setMalePlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        saveMalePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    } else {
+      setPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        savePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    }
+
+    if (detailPlayer?.id === playerId) {
+      setDetailPlayer(updatedPlayer);
+    }
+
+    showToast(
+      language === 'he'
+        ? `הערות ואסטרטגיה נשמרו עבור ${updatedPlayer.name}.`
+        : `Notes & strategy saved for ${updatedPlayer.name}.`
+    );
+  };
+
   const handleUpdateYouthCategory = (playerId: string, category: YouthCategory, rosterType: 'female' | 'male' = 'female') => {
     if (currentUser && !permissions.canEditPlayers) return;
     let updatedPlayer: Player | undefined;
@@ -2454,6 +2495,7 @@ export default function App() {
         nextTransferWindowDate={nextTransferWindowDate}
         trackedPlayers={trackedPlayers}
         onSaveTrainingAgreement={permissions.canEditPlayers ? handleSaveTrainingAgreement : undefined}
+        onSaveNotes={permissions.canEditPlayers ? handleSavePlayerNotes : undefined}
         onNavigateToTracker={() => {
           setDetailPlayer(null);
           setActiveTab('tracker');

@@ -41,7 +41,10 @@ import {
   Tag,
   Cake,
   UserCheck,
-  Users
+  Users,
+  Save,
+  Check,
+  CalendarPlus
 } from 'lucide-react';
 import { findCountry } from '../data/countries';
 import { getPlayerBirthdayInfo } from '../utils/birthdayAlerts';
@@ -66,6 +69,7 @@ interface PlayerDetailModalProps {
     agreement: TrainingAgreementData,
     linkedTrackedPlayerId?: string
   ) => void;
+  onSaveNotes?: (playerId: string, rosterType: 'female' | 'male', notes: string) => void;
   onNavigateToTracker?: () => void;
   canEditPlayers?: boolean;
   canDeletePlayers?: boolean;
@@ -86,18 +90,48 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
   nextTransferWindowDate = getDefaultNextTransferWindowDate(),
   trackedPlayers = [],
   onSaveTrainingAgreement,
+  onSaveNotes,
   onNavigateToTracker,
   canEditPlayers = true,
   canDeletePlayers = true
 }) => {
   const t = TRANSLATIONS[language];
+  const isHe = language === 'he';
   const [activeTab, setActiveTab] = useState<'overview' | 'training-agreement' | 'contract' | 'notes'>('overview');
+  const [notesDraft, setNotesDraft] = useState<string>(player?.notes || '');
+  const [notesJustSaved, setNotesJustSaved] = useState<boolean>(false);
 
   useEffect(() => {
     setActiveTab('overview');
   }, [player?.id, isOpen]);
 
+  useEffect(() => {
+    setNotesDraft(player?.notes || '');
+    setNotesJustSaved(false);
+  }, [player?.id, player?.notes, isOpen]);
+
   if (!isOpen || !player) return null;
+
+  const hasUnsavedNotes = notesDraft !== (player.notes || '');
+
+  const handleSaveInlineNotes = () => {
+    if (!onSaveNotes || !canEditPlayers) return;
+    const clamped = notesDraft.slice(0, 4096);
+    onSaveNotes(player.id, rosterType, clamped);
+    setNotesJustSaved(true);
+    setTimeout(() => setNotesJustSaved(false), 2500);
+  };
+
+  const handleAddDatedNoteEntry = () => {
+    const today = new Date().toISOString().split('T')[0];
+    const prefix = `[${today}] `;
+    setNotesDraft(prev => {
+      const trimmed = prev.trim();
+      const next = trimmed ? `${prefix}\n${trimmed}` : prefix;
+      return next.slice(0, 4096);
+    });
+    setNotesJustSaved(false);
+  };
 
   const days = getContractDaysRemaining(player.contractExpiryDate);
   const urgency = getContractUrgency(player.contractExpiryDate);
@@ -242,13 +276,19 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('notes')}
-            className={`py-3 px-3.5 sm:px-4 border-b-2 font-semibold whitespace-nowrap transition-colors ${
+            className={`py-3 px-3.5 sm:px-4 border-b-2 font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
               activeTab === 'notes'
                 ? 'border-gold-500 text-gold-700 dark:text-gold-300'
                 : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            {language === 'he' ? 'הערות ואסטרטגיה' : 'Notes & Strategy'}
+            <span>{isHe ? 'הערות ואסטרטגיה' : 'Notes & Strategy'}</span>
+            {Boolean(player.notes && player.notes.trim()) && (
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"
+                title={isHe ? 'יש הערות שמורות' : 'Has saved notes'}
+              />
+            )}
           </button>
         </div>
 
@@ -556,13 +596,103 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
 
           {activeTab === 'notes' && (
             <div className="space-y-3 text-xs">
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40">
-                <h4 className="font-bold text-slate-900 dark:text-white text-sm mb-2">
-                  Confidential Agent Notes
-                </h4>
-                <p className="text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-                  {player.notes || 'No confidential agency notes recorded yet.'}
-                </p>
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-1.5">
+                      <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>{isHe ? 'הערות ואסטרטגיית סוכנות' : 'Confidential Agent Notes & Strategy'}</span>
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {canEditPlayers && onSaveNotes
+                        ? isHe
+                          ? 'עדכנו הערות מעקב, מועדונים מתעניינים ואסטרטגיית העברה ישירות מכאן.'
+                          : 'Add scouting observations, club interest, and transfer strategy directly from this tab.'
+                        : isHe
+                        ? 'הערות סוכנות שמורות לפרופיל זה.'
+                        : 'Agency strategy notes recorded on this dossier.'}
+                    </p>
+                  </div>
+
+                  {canEditPlayers && onSaveNotes && (
+                    <button
+                      type="button"
+                      onClick={handleAddDatedNoteEntry}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      <CalendarPlus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>{isHe ? 'הוסף שורה עם תאריך' : 'Add Dated Entry'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {canEditPlayers && onSaveNotes ? (
+                  <>
+                    <textarea
+                      rows={6}
+                      maxLength={4096}
+                      value={notesDraft}
+                      onChange={e => {
+                        setNotesDraft(e.target.value);
+                        if (notesJustSaved) setNotesJustSaved(false);
+                      }}
+                      onKeyDown={e => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && hasUnsavedNotes) {
+                          e.preventDefault();
+                          handleSaveInlineNotes();
+                        }
+                      }}
+                      placeholder={
+                        isHe
+                          ? 'כתבו כאן הערות מקצועיות, תוכנית קידום, מועדונים מתאימים, תנאי מעבר או משימות המשך...'
+                          : 'Write scouting feedback, development plan, target clubs, contract strategy, or next steps...'
+                      }
+                      className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 leading-relaxed resize-y"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono-tabular">
+                        <span>{notesDraft.length}/4096</span>
+                        {notesJustSaved && !hasUnsavedNotes && (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-sans font-bold">
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{isHe ? 'נשמר' : 'Saved'}</span>
+                          </span>
+                        )}
+                        {hasUnsavedNotes && (
+                          <span className="text-amber-600 dark:text-amber-400 font-sans font-semibold">
+                            {isHe ? 'יש שינויים שלא נשמרו' : 'Unsaved changes'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {hasUnsavedNotes && (
+                          <button
+                            type="button"
+                            onClick={() => setNotesDraft(player.notes || '')}
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+                          >
+                            {isHe ? 'בטל שינויים' : 'Discard'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleSaveInlineNotes}
+                          disabled={!hasUnsavedNotes}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 disabled:hover:bg-emerald-700 text-white shadow-xs transition-colors"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>{isHe ? 'שמור הערות' : 'Save Notes'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
+                    {player.notes || (isHe ? 'טרם נרשמו הערות סוכנות לפרופיל זה.' : 'No confidential agency notes recorded yet.')}
+                  </p>
+                )}
               </div>
             </div>
           )}
