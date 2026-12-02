@@ -549,6 +549,8 @@ export interface YouthMatchTimelineItem {
   hasTime: boolean;
   homeTeam: string;
   awayTeam: string;
+  homeTeamLogoUrl?: string;
+  awayTeamLogoUrl?: string;
   homeScore: number | null;
   awayScore: number | null;
   venue?: string;

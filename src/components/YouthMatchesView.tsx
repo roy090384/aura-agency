@@ -28,7 +28,7 @@ import {
   YouthMatchesApiResponse,
   YouthPlayerCoverage
 } from '../types/player';
-import { getClubVisualTheme } from '../utils/clubShields';
+import { getClubVisualTheme, getClubLogoUrl } from '../utils/clubShields';
 
 interface YouthMatchesViewProps {
   malePlayers: Player[];
@@ -37,7 +37,7 @@ interface YouthMatchesViewProps {
   language: Language;
 }
 
-const YOUTH_MATCHES_CACHE_KEY = 'aura_youth_matches_jl_v3';
+const YOUTH_MATCHES_CACHE_KEY = 'aura_youth_matches_jl_v4';
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const SUPPORTED_TIERS: SupportedYouthMatchTier[] = ['U14', 'U15', 'U16', 'U17'];
 const OVERLAP_WINDOW_MS = 90 * 60 * 1000; // 90 minutes
@@ -148,12 +148,44 @@ function getTierAccentClasses(tier: SupportedYouthMatchTier): string {
 
 const ClubShield: React.FC<{
   teamName: string;
+  logoUrl?: string;
   highlighted?: boolean;
   size?: 'sm' | 'md';
-}> = ({ teamName, highlighted = false, size = 'md' }) => {
+}> = ({ teamName, logoUrl, highlighted = false, size = 'md' }) => {
   const theme = useMemo(() => getClubVisualTheme(teamName), [teamName]);
+  const resolvedLogoUrl = useMemo(
+    () => logoUrl || getClubLogoUrl(teamName),
+    [logoUrl, teamName]
+  );
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [resolvedLogoUrl]);
+
   const dims = size === 'sm' ? 'w-6 h-6' : 'w-8 h-8';
   const fontSize = size === 'sm' ? 'text-[8px]' : 'text-[10px]';
+
+  if (resolvedLogoUrl && !imgFailed) {
+    return (
+      <div
+        title={teamName}
+        className={`${dims} relative flex items-center justify-center shrink-0 select-none rounded-lg bg-white dark:bg-slate-900 p-0.5 border ${
+          highlighted
+            ? 'border-emerald-400 dark:border-emerald-500 ring-1 ring-emerald-500/30 shadow-xs'
+            : 'border-slate-200/85 dark:border-slate-700/80 shadow-2xs'
+        }`}
+      >
+        <img
+          src={resolvedLogoUrl}
+          alt={teamName}
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-contain"
+        />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1104,11 +1136,16 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Matchup with Club-Colored Shields */}
+                      {/* Matchup with Club Logos */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <ClubShield teamName={match.homeTeam} highlighted={homeIsOurs} size="sm" />
+                            <ClubShield
+                              teamName={match.homeTeam}
+                              logoUrl={match.homeTeamLogoUrl}
+                              highlighted={homeIsOurs}
+                              size="sm"
+                            />
                             <span
                               className={`text-xs truncate ${
                                 homeIsOurs
@@ -1128,7 +1165,12 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
 
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <ClubShield teamName={match.awayTeam} highlighted={awayIsOurs} size="sm" />
+                            <ClubShield
+                              teamName={match.awayTeam}
+                              logoUrl={match.awayTeamLogoUrl}
+                              highlighted={awayIsOurs}
+                              size="sm"
+                            />
                             <span
                               className={`text-xs truncate ${
                                 awayIsOurs
@@ -1325,7 +1367,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
                           </div>
                         </div>
 
-                        {/* Middle Matchup Row with Club-Colored Shields */}
+                        {/* Middle Matchup Row with Club Logos */}
                         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-2.5 md:gap-4 rounded-xl bg-slate-50/85 dark:bg-slate-800/45 border border-slate-200/70 dark:border-slate-800 px-3.5 py-3">
                           {/* Home Team */}
                           <div className="flex items-center justify-between md:justify-end gap-2.5 min-w-0">
@@ -1345,7 +1387,12 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
                                 {match.homeTeam}
                               </span>
                             </div>
-                            <ClubShield teamName={match.homeTeam} highlighted={homeIsOurs} size="md" />
+                            <ClubShield
+                              teamName={match.homeTeam}
+                              logoUrl={match.homeTeamLogoUrl}
+                              highlighted={homeIsOurs}
+                              size="md"
+                            />
                           </div>
 
                           {/* Score / VS */}
@@ -1363,7 +1410,12 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
 
                           {/* Away Team */}
                           <div className="flex items-center justify-between md:justify-start gap-2.5 min-w-0">
-                            <ClubShield teamName={match.awayTeam} highlighted={awayIsOurs} size="md" />
+                            <ClubShield
+                              teamName={match.awayTeam}
+                              logoUrl={match.awayTeamLogoUrl}
+                              highlighted={awayIsOurs}
+                              size="md"
+                            />
                             <div className="flex items-center gap-2 min-w-0">
                               <span
                                 className={`text-sm truncate ${

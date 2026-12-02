@@ -1,4 +1,5 @@
 import { YouthCategory } from '../src/types/player.ts';
+import { getClubLogoUrl, build365ScoresClubLogoUrl } from '../src/utils/clubShields.ts';
 
 const JL_API_BASE = 'https://junior-league-api-server-928016183646.us-central1.run.app';
 const JL_SITE_BASE = 'https://www.juniorleague.co.il';
@@ -66,6 +67,8 @@ export interface YouthMatchTimelineItem {
   hasTime: boolean;
   homeTeam: string;
   awayTeam: string;
+  homeTeamLogoUrl?: string;
+  awayTeamLogoUrl?: string;
   homeScore: number | null;
   awayScore: number | null;
   venue?: string;
@@ -161,11 +164,13 @@ const ENGLISH_CLUB_TO_HEBREW_ALIASES: Array<[RegExp, string[]]> = [
 
 const LEAGUES_CACHE_TTL_MS = 30 * 60 * 1000;
 const MATCHES_CACHE_TTL_MS = 15 * 60 * 1000;
+const TEAM_LOGO_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 let cachedLeaguesIndex: { expiresAt: number; leaguesByAgeGroup: Record<string, JuniorLeagueSummaryItem[]> } | null = null;
 let cachedCupsIndex: { expiresAt: number; cups: JuniorLeagueCupItem[] } | null = null;
 const leagueMatchesCache = new Map<string, { expiresAt: number; leagueName: string; matches: JuniorLeagueApiMatch[] }>();
 const cupMatchesCache = new Map<string, { expiresAt: number; cupName: string; matches: JuniorLeagueApiMatch[] }>();
+const dynamicTeamLogoCache = new Map<string, { expiresAt: number; url: string | null }>();
 
 export function resolveSupportedYouthTier(player: YouthMatchRequestPlayer): SupportedYouthTier | null {
   const yc = player.youthCategory;
@@ -767,6 +772,9 @@ export async function fetchYouthMatchesFromJuniorLeague(
     (a, b) => Date.parse(a.dateTime) - Date.parse(b.dateTime)
   );
 
+  // Enrich homeTeamLogoUrl and awayTeamLogoUrl (curated instant lookup + cached 365Scores lookup)
+  await enrichMatchesWithClubLogos(matches);
+
   return {
     matches,
     coverage,
@@ -775,4 +783,111 @@ export async function fetchYouthMatchesFromJuniorLeague(
     daysAhead,
     fetchedAt,
   };
+}
+
+async function resolveTeamLogoUrl(teamName: string): Promise<string | undefined> {
+  const curated = getClubLogoUrl(teamName);
+  if (curated) return curated;
+
+  const normKey = normalizeHebrewClubString(teamName);
+  if (!normKey || normKey.length < 3) return undefined;
+
+  const cached = dynamicTeamLogoCache.get(normKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.url || undefined;
+  }
+
+  // Strip common youth suffixes (e.g. "מכבי חיפה שמואל", "צו פיוס", "צפון", "דרום") for broader club search
+  const strippedQuery = normKey
+    .replace(/\b(צו פיוס|צפון|דרום|מרכז|שרון|דן|שפלה|שמואל|יהודה|אריה|ניר)\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const query = strippedQuery.length >= 4 ? strippedQuery : normKey;
+
+  const data = await fetchJsonWithTimeout<{
+    competitors?: Array<{
+      id?: number;
+      name?: string;
+      sportId?: number;
+      countryId?: number;
+      imageVersion?: number;
+    }>;
+  }>(`https://webws.365scores.com/web/search/?query=${encodeURIComponent(query)}&langId=2`, 3500);
+
+  const candidates = (data?.competitors || []).filter(
+    (c) =>
+      Number(c?.sportId) === 1 &&
+      typeof c?.id === 'number' &&
+      typeof c?.name === 'string' &&
+      (Number(c?.countryId) === 6 || /[\u0590-\u05FF]/.test(c.name))
+  );
+
+  let best: { id: number; version: number; score: number } | null = null;
+  const aliases = [normKey, ...(strippedQuery && strippedQuery !== normKey ? [strippedQuery] : [])];
+
+  for (const c of candidates) {
+    const cleanCandName = c.name!.replace(/\((?:נוער|נשים)\)/g, '').trim();
+    const score = scoreClubMatch(aliases, cleanCandName);
+    if (score >= 75 && (!best || score > best.score)) {
+      best = { id: c.id!, version: Number(c.imageVersion) || 1, score };
+    }
+  }
+
+  let resolvedUrl: string | null = null;
+  if (best) {
+    const candidateUrl = build365ScoresClubLogoUrl(best.id, best.version);
+    try {
+      const headRes = await fetch(candidateUrl, {
+        method: 'HEAD',
+        signal: AbortSignal.timeout(2500),
+      });
+      if (headRes.ok) {
+        resolvedUrl = candidateUrl;
+      }
+    } catch {
+      // ignore timeout/head failure
+    }
+  }
+
+  dynamicTeamLogoCache.set(normKey, {
+    expiresAt: Date.now() + TEAM_LOGO_CACHE_TTL_MS,
+    url: resolvedUrl,
+  });
+
+  return resolvedUrl || undefined;
+}
+
+async function enrichMatchesWithClubLogos(matches: YouthMatchTimelineItem[]): Promise<void> {
+  if (matches.length === 0) return;
+
+  const uniqueTeams = Array.from(
+    new Set(matches.flatMap((m) => [m.homeTeam, m.awayTeam]).filter(Boolean))
+  );
+
+  const logoMap = new Map<string, string | undefined>();
+  const unresolved: string[] = [];
+
+  for (const team of uniqueTeams) {
+    const instant = getClubLogoUrl(team);
+    if (instant) {
+      logoMap.set(team, instant);
+    } else {
+      unresolved.push(team);
+    }
+  }
+
+  // Dynamically resolve remaining clubs in modest batches
+  const BATCH_SIZE = 6;
+  for (let i = 0; i < unresolved.length; i += BATCH_SIZE) {
+    const batch = unresolved.slice(i, i + BATCH_SIZE);
+    const settled = await Promise.all(batch.map((t) => resolveTeamLogoUrl(t)));
+    batch.forEach((t, idx) => {
+      logoMap.set(t, settled[idx]);
+    });
+  }
+
+  for (const m of matches) {
+    m.homeTeamLogoUrl = logoMap.get(m.homeTeam);
+    m.awayTeamLogoUrl = logoMap.get(m.awayTeam);
+  }
 }
