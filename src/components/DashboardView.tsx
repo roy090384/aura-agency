@@ -31,7 +31,7 @@ import {
   Globe,
   CheckCircle2,
   Cake,
-  UserCheck,
+  Settings,
   UserPlus,
   Activity,
   Calculator
@@ -369,16 +369,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Quick Actions */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {perms.isOwner && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('agent-settings')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors whitespace-nowrap shrink-0"
-            >
-              <UserCheck className="w-3.5 h-3.5 text-gold-600 dark:text-gold-400" />
-              <span>{t.agentSettings}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('agent-settings')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Settings className="w-3.5 h-3.5 text-gold-600 dark:text-gold-400" />
+            <span>{t.agentSettings}</span>
+          </button>
 
           {perms.canCreatePlayers && scope !== 'male' && (
             <button

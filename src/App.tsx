@@ -434,9 +434,7 @@ export default function App() {
 
   // Keep activeTab valid for current user permissions
   useEffect(() => {
-    if (activeTab === 'agent-settings' && !permissions.isOwner) {
-      setActiveTab('dashboard');
-    } else if (activeTab === 'in-talk' && !permissions.canAccessScouting) {
+    if (activeTab === 'in-talk' && !permissions.canAccessScouting) {
       setActiveTab('dashboard');
     } else if (
       (activeTab === 'roster' || activeTab === 'male-roster' || activeTab === 'alerts' || activeTab === 'compensation') &&
@@ -1935,12 +1933,7 @@ export default function App() {
         criticalAlertsCount={criticalAlertsCount}
         upcomingBirthdaysCount={upcomingBirthdaysCount}
         trackedCount={trackedPlayers.length}
-        isDarkMode={isDarkMode}
-        setIsDarkMode={setIsDarkMode}
         language={language}
-        onToggleLanguage={handleToggleLanguage}
-        currency={currency}
-        onChangeCurrency={setCurrency}
         isOpenMobile={isOpenMobileSidebar}
         onCloseMobile={() => setIsOpenMobileSidebar(false)}
         isCollapsed={isSidebarCollapsed}
@@ -1949,7 +1942,6 @@ export default function App() {
         onLogin={() => setIsAuthModalOpen(true)}
         onLogout={handleLogout}
         isCloudSyncing={isCloudSyncing}
-        onExportBackup={handleExportBackup}
         permissions={permissions}
         accessRoleLabel={accessRoleLabel}
       />
@@ -1982,12 +1974,8 @@ export default function App() {
           prospectCount={prospects.length + foreignProspects.length}
           criticalAlertsCount={criticalAlertsCount}
           trackedCount={trackedPlayers.length}
-          currency={currency}
-          onChangeCurrency={setCurrency}
           language={language}
-          onToggleLanguage={handleToggleLanguage}
-          isDarkMode={isDarkMode}
-          setIsDarkMode={setIsDarkMode}
+          onOpenSettings={() => setActiveTab('agent-settings')}
           currentUser={currentUser}
           onLogin={() => setIsAuthModalOpen(true)}
           onLogout={handleLogout}
@@ -2334,14 +2322,20 @@ export default function App() {
           />
         )}
 
-        {/* Agent Settings Tab (Owner Only) */}
-        {activeTab === 'agent-settings' && permissions.isOwner && (
+        {/* Site Settings Tab */}
+        {activeTab === 'agent-settings' && (
           <AgentSettingsView
             agents={agents}
             onSaveAgents={handleSaveAgents}
             femalePlayers={players}
             malePlayers={malePlayers}
             language={language}
+            onChangeLanguage={setLanguage}
+            currency={currency}
+            onChangeCurrency={setCurrency}
+            isDarkMode={isDarkMode}
+            setIsDarkMode={setIsDarkMode}
+            onExportBackup={permissions.isOwner ? handleExportBackup : undefined}
             nextTransferWindowDate={nextTransferWindowDate}
             onChangeNextTransferWindowDate={handleChangeNextTransferWindowDate}
             isOwner={permissions.isOwner}

@@ -3,10 +3,6 @@ import {
   Menu,
   UserPlus,
   Plus,
-  Coins,
-  Globe,
-  Sun,
-  Moon,
   LayoutDashboard,
   Users,
   MessageSquare,
@@ -14,13 +10,12 @@ import {
   Cloud,
   Calculator,
   BellRing,
-  UserCog,
+  Settings,
   CalendarDays,
   ChevronRight,
-  ChevronDown,
-  Check
+  ChevronDown
 } from 'lucide-react';
-import { Language, Currency, NavigationTab, WorkspacePermissions } from '../types/player';
+import { Language, NavigationTab, WorkspacePermissions } from '../types/player';
 import { TRANSLATIONS } from '../translations/translations';
 
 interface TopHeaderProps {
@@ -35,12 +30,8 @@ interface TopHeaderProps {
   prospectCount: number;
   criticalAlertsCount: number;
   trackedCount: number;
-  currency: Currency;
-  onChangeCurrency: (currency: Currency) => void;
   language: Language;
-  onToggleLanguage: () => void;
-  isDarkMode: boolean;
-  setIsDarkMode: (val: boolean) => void;
+  onOpenSettings?: () => void;
   currentUser?: any;
   onLogin?: () => void;
   onLogout?: () => void;
@@ -65,12 +56,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onOpenAddMalePlayer,
   onOpenAddProspect,
   onOpenAddTrackedPlayer,
-  currency,
-  onChangeCurrency,
   language,
-  onToggleLanguage,
-  isDarkMode,
-  setIsDarkMode,
+  onOpenSettings,
   currentUser,
   onLogin,
   isCloudSyncing = false,
@@ -81,24 +68,18 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   const perms = permissions || FULL_PERMISSIONS;
 
   const [showNewMenu, setShowNewMenu] = useState(false);
-  const [showCurrencyMenu, setShowCurrencyMenu] = useState(false);
 
   const newMenuRef = useRef<HTMLDivElement>(null);
-  const currencyMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (newMenuRef.current && !newMenuRef.current.contains(event.target as Node)) {
         setShowNewMenu(false);
       }
-      if (currencyMenuRef.current && !currencyMenuRef.current.contains(event.target as Node)) {
-        setShowCurrencyMenu(false);
-      }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setShowNewMenu(false);
-        setShowCurrencyMenu(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -152,7 +133,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       case 'compensation':
         return Calculator;
       case 'agent-settings':
-        return UserCog;
+        return Settings;
       default:
         return LayoutDashboard;
     }
@@ -206,12 +187,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
   const primaryCreateOption =
     createOptions.find(opt => opt.key === preferredCreateKey) || createOptions[0] || null;
-
-  const currencyLabels: Record<Currency, string> = {
-    EUR: '€ EUR',
-    USD: '$ USD',
-    ILS: '₪ NIS'
-  };
 
   return (
     <header className="sticky top-0 z-30 w-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 transition-colors">
@@ -353,70 +328,22 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               </button>
             ) : null}
 
-            {/* Interactive Currency Selector */}
-            <div className="relative hidden sm:block" ref={currencyMenuRef}>
+            {/* Site Settings Shortcut */}
+            {onOpenSettings && (
               <button
                 type="button"
-                onClick={() => setShowCurrencyMenu(prev => !prev)}
-                aria-haspopup="menu"
-                aria-expanded={showCurrencyMenu}
-                title={isHe ? 'שנה מטבע' : 'Switch currency'}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold font-mono-tabular text-slate-700 dark:text-slate-200 transition-colors"
+                onClick={onOpenSettings}
+                aria-label={t.agentSettings}
+                title={t.agentSettings}
+                className={`p-2 rounded-lg border transition-colors ${
+                  activeTab === 'agent-settings'
+                    ? 'border-gold-400/60 bg-gold-500/12 text-gold-700 dark:text-gold-300'
+                    : 'border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+                }`}
               >
-                <Coins className="w-3.5 h-3.5 text-gold-600 dark:text-gold-400 shrink-0" />
-                <span>{currencyLabels[currency]}</span>
-                <ChevronDown className="w-3 h-3 text-slate-400" />
+                <Settings className="w-4 h-4" />
               </button>
-
-              {showCurrencyMenu && (
-                <div
-                  role="menu"
-                  className="absolute right-0 rtl:right-auto rtl:left-0 mt-1.5 w-32 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg py-1 z-50"
-                >
-                  {(['EUR', 'USD', 'ILS'] as Currency[]).map(curr => (
-                    <button
-                      key={curr}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={currency === curr}
-                      onClick={() => {
-                        onChangeCurrency(curr);
-                        setShowCurrencyMenu(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-mono-tabular transition-colors ${
-                        currency === curr
-                          ? 'bg-gold-50 dark:bg-gold-950/50 text-gold-900 dark:text-gold-200 font-bold'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <span>{currencyLabels[curr]}</span>
-                      {currency === curr && <Check className="w-3.5 h-3.5 text-gold-600 dark:text-gold-400" />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Language quick switch */}
-            <button
-              type="button"
-              onClick={onToggleLanguage}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
-              title={t.languageSwitch}
-            >
-              <Globe className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-              <span>{language === 'he' ? 'EN' : 'עב'}</span>
-            </button>
-
-            {/* Dark mode toggle */}
-            <button
-              type="button"
-              onClick={() => setIsDarkMode(!isDarkMode)}
-              aria-label="Toggle dark mode"
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
-            >
-              {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
-            </button>
+            )}
           </div>
         </div>
       </div>

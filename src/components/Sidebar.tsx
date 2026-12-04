@@ -3,24 +3,19 @@ import {
   Users, 
   MessageSquare, 
   LayoutDashboard, 
-  Sun, 
-  Moon,
-  Globe,
-  Coins,
   Activity,
   Cloud,
   LogIn,
   LogOut,
-  Download,
   Calculator,
   BellRing,
-  UserCog,
+  Settings,
   PanelLeftClose,
   PanelLeftOpen,
   CalendarDays,
   X
 } from 'lucide-react';
-import { Language, Currency, NavigationTab, WorkspacePermissions } from '../types/player';
+import { Language, NavigationTab, WorkspacePermissions } from '../types/player';
 import { TRANSLATIONS } from '../translations/translations';
 
 interface SidebarProps {
@@ -33,12 +28,7 @@ interface SidebarProps {
   criticalAlertsCount: number;
   upcomingBirthdaysCount?: number;
   trackedCount: number;
-  isDarkMode: boolean;
-  setIsDarkMode: (val: boolean) => void;
   language: Language;
-  onToggleLanguage: () => void;
-  currency: Currency;
-  onChangeCurrency: (currency: Currency) => void;
   isOpenMobile: boolean;
   onCloseMobile: () => void;
   isCollapsed?: boolean;
@@ -47,7 +37,6 @@ interface SidebarProps {
   onLogin?: () => void;
   onLogout?: () => void;
   isCloudSyncing?: boolean;
-  onExportBackup?: () => void;
   permissions?: WorkspacePermissions;
   accessRoleLabel?: string;
 }
@@ -72,12 +61,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   criticalAlertsCount,
   upcomingBirthdaysCount = 0,
   trackedCount,
-  isDarkMode,
-  setIsDarkMode,
   language,
-  onToggleLanguage,
-  currency,
-  onChangeCurrency,
   isOpenMobile,
   onCloseMobile,
   isCollapsed = false,
@@ -86,7 +70,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLogin,
   onLogout,
   isCloudSyncing = false,
-  onExportBackup,
   permissions,
   accessRoleLabel
 }) => {
@@ -172,10 +155,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'agent-settings' as NavigationTab,
       label: t.agentSettings,
-      icon: UserCog,
+      icon: Settings,
       count: undefined,
       isAlert: false,
-      visible: perms.isOwner
+      visible: true
     }
   ].filter(item => item.visible);
 
@@ -429,66 +412,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             )
           )}
-
-          {/* Currency Selector (hidden in icon-rail mode — also accessible in TopHeader) */}
-          <div className={isCollapsed ? 'lg:hidden' : ''}>
-            <div className="grid grid-cols-3 p-0.5 rounded-lg bg-slate-200/80 dark:bg-slate-800 text-[11px] font-semibold">
-              {(['EUR', 'USD', 'ILS'] as Currency[]).map(curr => (
-                <button
-                  key={curr}
-                  type="button"
-                  onClick={() => onChangeCurrency(curr)}
-                  className={`py-1 rounded-md transition-all ${
-                    currency === curr
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-bold'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {curr === 'EUR' ? '€ EUR' : curr === 'USD' ? '$ USD' : '₪ NIS'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Language, Theme & Backup Controls */}
-          <div className={`flex items-center gap-1.5 ${isCollapsed ? 'lg:flex-col' : ''}`}>
-            <button
-              type="button"
-              onClick={onToggleLanguage}
-              title={t.languageSwitch}
-              className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors ${
-                isCollapsed ? 'lg:w-full' : 'flex-1'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <span className={isCollapsed ? 'lg:hidden' : ''}>{t.languageSwitch}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsDarkMode(!isDarkMode)}
-              aria-label="Toggle dark mode"
-              title={isDarkMode ? 'Light mode' : 'Dark mode'}
-              className={`p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors ${
-                isCollapsed ? 'lg:w-full lg:flex lg:justify-center' : ''
-              }`}
-            >
-              {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
-            </button>
-
-            {onExportBackup && (
-              <button
-                type="button"
-                onClick={onExportBackup}
-                title={t.exportBackup}
-                className={`p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors ${
-                  isCollapsed ? 'lg:w-full lg:flex lg:justify-center' : ''
-                }`}
-              >
-                <Download className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-              </button>
-            )}
-          </div>
 
           {!isCollapsed && (
             <div className="text-[10px] text-slate-400 text-center font-medium pt-0.5">
