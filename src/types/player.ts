@@ -524,7 +524,7 @@ export function buildTeamMemberPreset(
   };
 }
 
-export type SupportedYouthMatchTier = 'U14' | 'U15' | 'U16' | 'U17';
+export type SupportedYouthMatchTier = 'U14' | 'U15' | 'U16' | 'U17' | 'U19';
 
 export interface YouthMatchParticipant {
   playerId: string;

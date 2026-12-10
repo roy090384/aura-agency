@@ -37,9 +37,9 @@ interface YouthMatchesViewProps {
   language: Language;
 }
 
-const YOUTH_MATCHES_CACHE_KEY = 'aura_youth_matches_jl_v4';
+const YOUTH_MATCHES_CACHE_KEY = 'aura_youth_matches_jl_v5';
 const CACHE_TTL_MS = 15 * 60 * 1000;
-const SUPPORTED_TIERS: SupportedYouthMatchTier[] = ['U14', 'U15', 'U16', 'U17'];
+const SUPPORTED_TIERS: SupportedYouthMatchTier[] = ['U14', 'U15', 'U16', 'U17', 'U19'];
 const OVERLAP_WINDOW_MS = 90 * 60 * 1000; // 90 minutes
 
 type ViewMode = 'timeline' | 'board';
@@ -47,10 +47,10 @@ type ClashFilter = 'all' | 'overlaps' | 'doubleheaders';
 
 function resolvePlayerTier(player: Player): SupportedYouthMatchTier | null {
   const yc = player.youthCategory;
-  if (yc === 'U14' || yc === 'U15' || yc === 'U16' || yc === 'U17') {
+  if (yc === 'U14' || yc === 'U15' || yc === 'U16' || yc === 'U17' || yc === 'U19') {
     return yc;
   }
-  if (yc === 'U19' || yc === 'Senior') {
+  if (yc === 'Senior') {
     return null;
   }
   if (typeof player.age === 'number' && Number.isFinite(player.age)) {
@@ -58,6 +58,7 @@ function resolvePlayerTier(player: Player): SupportedYouthMatchTier | null {
     if (player.age === 15) return 'U15';
     if (player.age === 16) return 'U16';
     if (player.age === 17) return 'U17';
+    if (player.age >= 18 && player.age <= 19) return 'U19';
   }
   return null;
 }
@@ -143,6 +144,8 @@ function getTierAccentClasses(tier: SupportedYouthMatchTier): string {
       return 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800/70';
     case 'U17':
       return 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70';
+    case 'U19':
+      return 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/70';
   }
 }
 
@@ -239,7 +242,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
   const [showCoverageDetails, setShowCoverageDetails] = useState<boolean>(false);
   const [copiedBrief, setCopiedBrief] = useState<boolean>(false);
 
-  // Filter male roster strictly to U14, U15, U16, U17 players
+  // Filter male roster strictly to U14, U15, U16, U17, U19 players
   const eligibleMaleYouthPlayers = useMemo(() => {
     return malePlayers
       .map((p) => {
@@ -503,7 +506,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
   }, [matchesAfterAttributeFilters, clashFilter, overlapMatchIds, doubleheaderMatchIds]);
 
   const countsByTier = useMemo(() => {
-    const map: Record<SupportedYouthMatchTier, number> = { U14: 0, U15: 0, U16: 0, U17: 0 };
+    const map: Record<SupportedYouthMatchTier, number> = { U14: 0, U15: 0, U16: 0, U17: 0, U19: 0 };
     for (const m of allMatches) {
       map[m.tier] = (map[m.tier] || 0) + 1;
     }
@@ -645,8 +648,8 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
                 </h1>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isHe
-                    ? 'ליגות וגביע המדינה מ-JuniorLeague.co.il עבור שחקני סגל הבנים (U14–U17) בלבד'
-                    : 'League & State Cup fixtures from JuniorLeague.co.il for your Male Roster clubs (U14–U17)'}
+                    ? 'ליגות וגביע המדינה מ-JuniorLeague.co.il עבור שחקני סגל הבנים (U14–U19) בלבד'
+                    : 'League & State Cup fixtures from JuniorLeague.co.il for your Male Roster clubs (U14–U19)'}
                 </p>
               </div>
             </div>
@@ -995,12 +998,12 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
             <Users className="w-6 h-6" />
           </div>
           <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-            {isHe ? 'אין כרגע שחקני U14–U17 בסגל הבנים' : 'No U14–U17 Players in Male Roster Yet'}
+            {isHe ? 'אין כרגע שחקני U14–U19 בסגל הבנים' : 'No U14–U19 Players in Male Roster Yet'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
             {isHe
-              ? 'הוסיפו שחקנים בקטגוריות גיל U14, U15, U16 או U17 בסגל הבנים עם שם המועדון שלהם, וציר הזמן יסנכרן אוטומטית את משחקיהם ב-7 הימים הקרובים.'
-              : 'Add male roster players in U14, U15, U16, or U17 categories with their club assigned, and their next 7 days of JuniorLeague matches will appear here automatically.'}
+              ? 'הוסיפו שחקנים בקטגוריות גיל U14, U15, U16, U17 או U19 בסגל הבנים עם שם המועדון שלהם, וציר הזמן יסנכרן אוטומטית את משחקיהם ב-7 הימים הקרובים.'
+              : 'Add male roster players in U14, U15, U16, U17, or U19 categories with their club assigned, and their next 7 days of JuniorLeague matches will appear here automatically.'}
           </p>
           {onNavigateMaleRoster && (
             <button
@@ -1512,8 +1515,8 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
           >
             <span>
               {isHe
-                ? `שחקני נוער (U14–U17) ללא משחקים ב-7 הימים הקרובים (${coverageIssues.length})`
-                : `U14–U17 players with no matches in the next 7 days (${coverageIssues.length})`}
+                ? `שחקני נוער (U14–U19) ללא משחקים ב-7 הימים הקרובים (${coverageIssues.length})`
+                : `U14–U19 players with no matches in the next 7 days (${coverageIssues.length})`}
             </span>
             {showCoverageDetails ? (
               <ChevronUp className="w-4 h-4 text-slate-400" />
@@ -1556,8 +1559,8 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
                           : 'No club assigned on player profile'
                         : item.reason === 'no_team_match'
                         ? isHe
-                          ? 'הקבוצה לא נמצאה בליגות U14–U17 ב-JuniorLeague'
-                          : 'Club not found in JuniorLeague U14–U17 divisions'
+                          ? 'הקבוצה לא נמצאה בליגות U14–U19 ב-JuniorLeague'
+                          : 'Club not found in JuniorLeague U14–U19 divisions'
                         : isHe
                         ? `זוהה (${item.matchedTeamNames[0] || ''}) — אין משחק ב-7 ימים הקרובים`
                         : `Matched (${item.matchedTeamNames[0] || ''}) — no fixture in next 7 days`}

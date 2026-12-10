@@ -4,7 +4,7 @@ import { getClubLogoUrl, build365ScoresClubLogoUrl } from '../src/utils/clubShie
 const JL_API_BASE = 'https://junior-league-api-server-928016183646.us-central1.run.app';
 const JL_SITE_BASE = 'https://www.juniorleague.co.il';
 
-export type SupportedYouthTier = 'U14' | 'U15' | 'U16' | 'U17';
+export type SupportedYouthTier = 'U14' | 'U15' | 'U16' | 'U17' | 'U19';
 
 export interface YouthMatchRequestPlayer {
   id: string;
@@ -96,6 +96,7 @@ export interface YouthMatchesResponse {
 }
 
 const TIER_TO_JL_AGE_GROUP: Record<SupportedYouthTier, string> = {
+  U19: 'נוער',
   U17: 'נערים א',
   U16: 'נערים ב',
   U15: 'נערים ג',
@@ -103,6 +104,7 @@ const TIER_TO_JL_AGE_GROUP: Record<SupportedYouthTier, string> = {
 };
 
 const TIER_TO_JL_AGE_LABEL_HE: Record<SupportedYouthTier, string> = {
+  U19: 'נוער',
   U17: "נערים א'",
   U16: "נערים ב'",
   U15: "נערים ג'",
@@ -174,10 +176,10 @@ const dynamicTeamLogoCache = new Map<string, { expiresAt: number; url: string | 
 
 export function resolveSupportedYouthTier(player: YouthMatchRequestPlayer): SupportedYouthTier | null {
   const yc = player.youthCategory;
-  if (yc === 'U14' || yc === 'U15' || yc === 'U16' || yc === 'U17') {
+  if (yc === 'U14' || yc === 'U15' || yc === 'U16' || yc === 'U17' || yc === 'U19') {
     return yc;
   }
-  if (yc === 'U19' || yc === 'Senior') {
+  if (yc === 'Senior') {
     return null;
   }
   if (typeof player.age === 'number' && Number.isFinite(player.age)) {
@@ -185,6 +187,7 @@ export function resolveSupportedYouthTier(player: YouthMatchRequestPlayer): Supp
     if (player.age === 15) return 'U15';
     if (player.age === 16) return 'U16';
     if (player.age === 17) return 'U17';
+    if (player.age >= 18 && player.age <= 19) return 'U19';
   }
   return null;
 }
@@ -308,9 +311,10 @@ function getLeaguePreferenceBoost(playerLeague: string | undefined, jlLeagueName
   if (!jl) return 0;
   const paddedJl = ` ${jl} `;
 
+  const isPremierJl = paddedJl.includes(' על ') || paddedJl.includes(' העל ');
   let score = 0;
   if (pl) {
-    if ((/premier|על/.test(pl)) && paddedJl.includes(' על ')) score += 30;
+    if ((/premier|על/.test(pl)) && isPremierJl) score += 30;
     if ((/national|לאומית/.test(pl)) && jl.includes('לאומית')) score += 30;
     if ((/ארצית/.test(pl)) && jl.includes('ארצית')) score += 25;
     if ((/north|צפון/.test(pl)) && jl.includes('צפון')) score += 15;
@@ -321,7 +325,7 @@ function getLeaguePreferenceBoost(playerLeague: string | undefined, jlLeagueName
     if ((/shfela|שפלה/.test(pl)) && jl.includes('שפלה')) score += 15;
   } else {
     // Mild natural tier preference when club appears in multiple divisions
-    if (paddedJl.includes(' על ')) score += 6;
+    if (isPremierJl) score += 6;
     else if (jl.includes('לאומית')) score += 4;
     else if (jl.includes('ארצית')) score += 2;
   }
@@ -469,7 +473,7 @@ export async function fetchYouthMatchesFromJuniorLeague(
   const forceRefresh = Boolean(options?.forceRefresh);
   const fetchedAt = new Date().toISOString();
 
-  // Filter strictly to male youth roster tiers U14-U17
+  // Filter strictly to male youth roster tiers U14-U19
   const eligiblePlayers = rawPlayers
     .map((p) => {
       const tier = resolveSupportedYouthTier(p);
@@ -506,7 +510,7 @@ export async function fetchYouthMatchesFromJuniorLeague(
     const jlKey = TIER_TO_JL_AGE_GROUP[tier];
     const items = leaguesByAgeGroup[jlKey] || [];
     for (const item of items) {
-      if (item?.name) {
+      if (item?.name && !/אולמות/.test(item.name)) {
         competitionsToFetch.push({
           tier,
           competitionType: 'league',
@@ -516,7 +520,7 @@ export async function fetchYouthMatchesFromJuniorLeague(
       }
     }
 
-    // Match Male State Cups for this U14-U17 tier
+    // Match Male State Cups for this U14-U19 tier
     const tierCups = allCups.filter(
       (c) =>
         c?.ageGroupName === jlKey &&

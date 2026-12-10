@@ -23,6 +23,7 @@ import {
 import { TRANSLATIONS } from '../translations/translations';
 import {
   AlertTriangle,
+  BellRing,
   Users,
   MessageSquare,
   Clock,
@@ -31,7 +32,6 @@ import {
   Globe,
   CheckCircle2,
   Cake,
-  Settings,
   UserPlus,
   Activity,
   Calculator
@@ -115,6 +115,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const perms = permissions || FULL_PERMISSIONS;
 
   const [scope, setScope] = useState<DivisionScope>('all');
+  const [pipelinePanelTab, setPipelinePanelTab] = useState<'foreign' | 'in-talk'>('foreign');
 
   const clubs = useMemo(() => loadIfaClubs(), []);
   const femaleCpiPct = useMemo(() => getSavedFemaleCpiPct(), []);
@@ -174,13 +175,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       );
   }, [visiblePlayers]);
 
-  const femaleCriticalCount = players.filter(
-    p => getContractDaysRemaining(p.contractExpiryDate) <= 30
-  ).length;
-  const maleCriticalCount = malePlayers.filter(
-    p => getContractDaysRemaining(p.contractExpiryDate) <= 30
-  ).length;
-
   // Upcoming Birthdays (Next 30 days) across filtered scope
   const scopedBirthdays = useMemo(() => {
     const fBirthdays =
@@ -195,9 +189,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return [...fBirthdays, ...mBirthdays].sort((a, b) => a.daysUntil - b.daysUntil);
   }, [scope, players, malePlayers]);
 
-  const femaleBdayCount = useMemo(() => getUpcomingBirthdays(players, 30).length, [players]);
-  const maleBdayCount = useMemo(() => getUpcomingBirthdays(malePlayers, 30).length, [malePlayers]);
   const todayBdayCount = scopedBirthdays.filter(b => b.isToday).length;
+
+  // Combined Contract Alerts + Birthdays feed (no toggle, explicitly tagged by alert type)
+  const unifiedAlerts = useMemo(() => {
+    const contractItems = criticalExpiring.map(({ player, rosterType }) => {
+      const days = getContractDaysRemaining(player.contractExpiryDate);
+      return {
+        kind: 'contract' as const,
+        key: `contract-${rosterType}-${player.id}`,
+        sortDays: days,
+        days,
+        player,
+        rosterType
+      };
+    });
+
+    const birthdayItems = scopedBirthdays.map(b => ({
+      kind: 'birthday' as const,
+      key: `birthday-${b.rosterType}-${b.player.id}`,
+      sortDays: b.daysUntil,
+      birthday: b
+    }));
+
+    return [...contractItems, ...birthdayItems].sort((a, b) => {
+      if (a.sortDays !== b.sortDays) return a.sortDays - b.sortDays;
+      if (a.kind === b.kind) return 0;
+      return a.kind === 'contract' ? -1 : 1;
+    });
+  }, [criticalExpiring, scopedBirthdays]);
 
   // Combined Estimated Training Compensation Pool (reusing existing engine)
   const compensationSummary = useMemo(() => {
@@ -314,16 +334,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const divisionLabel = (rosterType: 'female' | 'male') =>
     rosterType === 'female' ? (isHe ? 'נשים' : 'Female') : isHe ? 'גברים/נוער' : 'Male';
 
+  const prioritizedForeignProspects = useMemo(() => {
+    if (staleForeignProspects.length > 0) return staleForeignProspects;
+    return foreignProspects;
+  }, [staleForeignProspects, foreignProspects]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       {/* Unified Command Toolbar */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5">
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
               {isHe ? 'מרכז שליטה מאוחד — סוכנות BRIT SPORT GROUP' : 'Unified Agency Command'}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {isHe
                 ? `${players.length} שחקניות נשים · ${malePlayers.length} שחקני בנים ונוער · ${uniqueClubsCount} מועדונים`
                 : `${players.length} Female · ${malePlayers.length} Male & Youth · ${uniqueClubsCount} clubs represented`}
@@ -368,42 +393,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Quick Actions */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigateTab('agent-settings')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Settings className="w-3.5 h-3.5 text-gold-600 dark:text-gold-400" />
-            <span>{t.agentSettings}</span>
-          </button>
+        {perms.canCreatePlayers && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {scope !== 'male' && (
+              <button
+                type="button"
+                onClick={() => onOpenAddPlayer('female')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-rose-600 hover:bg-rose-700 text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{isHe ? '+ שחקנית' : '+ Female Player'}</span>
+              </button>
+            )}
 
-          {perms.canCreatePlayers && scope !== 'male' && (
-            <button
-              type="button"
-              onClick={() => onOpenAddPlayer('female')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-rose-600 hover:bg-rose-700 text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>{isHe ? '+ שחקנית' : '+ Female Player'}</span>
-            </button>
-          )}
-
-          {perms.canCreatePlayers && scope !== 'female' && (
-            <button
-              type="button"
-              onClick={() => onOpenAddPlayer('male')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>{isHe ? '+ שחקן' : '+ Male Player'}</span>
-            </button>
-          )}
-        </div>
+            {scope !== 'female' && (
+              <button
+                type="button"
+                onClick={() => onOpenAddPlayer('male')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{isHe ? '+ שחקן' : '+ Male Player'}</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* 4 Unified Executive KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* ROW 1: 3 Unified Executive KPI Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Card 1: Total Represented Roster (Brushed Gold + Female/Male Split) */}
         <div
           onClick={() => onNavigateTab(scope === 'male' ? 'male-roster' : 'roster')}
@@ -459,103 +477,50 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Card 2: Critical Contract Expirations (Vivid Crimson/Coral) */}
+        {/* Card 2: Unified Contracts & Birthdays Hub */}
         <div
-          onClick={() => (onNavigateAlertsHub ? onNavigateAlertsHub('contracts') : onNavigateTab('alerts'))}
+          onClick={() => (onNavigateAlertsHub ? onNavigateAlertsHub(criticalExpiring.length > 0 ? 'contracts' : 'birthdays') : onNavigateTab('alerts'))}
           className={`relative overflow-hidden rounded-xl border cursor-pointer transition-all ${
             criticalExpiring.length > 0
-              ? 'bg-rose-50/40 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800/70 hover:border-rose-400'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-rose-400/50'
+              ? 'bg-rose-50/35 dark:bg-rose-950/15 border-rose-300/80 dark:border-rose-800/70 hover:border-rose-400'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-indigo-400/60'
           }`}
         >
-          <div className="h-1 w-full bg-gradient-to-r from-rose-500 via-red-500 to-amber-500" />
+          <div className="h-1 w-full bg-gradient-to-r from-rose-500 via-amber-500 to-indigo-500" />
           <div className="p-5">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-semibold text-rose-700 dark:text-rose-400">
-                {t.metricAlertsTitle}
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {isHe ? 'חוזים וימי הולדת (30 יום)' : 'Contracts & Birthdays (30d)'}
               </span>
-              <AlertTriangle className="w-4 h-4 text-rose-500 dark:text-rose-400" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold text-rose-600 dark:text-rose-400 font-mono tabular-nums">
-                {criticalExpiring.length}
-              </span>
-              <span className="text-xs text-rose-700/80 dark:text-rose-300/80">
-                {t.metricAlertsSub}
-              </span>
-            </div>
-            <div className="mt-3 pt-3 border-t border-rose-200/50 dark:border-rose-900/40 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-              <span>
-                {isHe ? '90 ימים' : '90d'}: {upcoming90Days.length}
-              </span>
-              <span aria-hidden="true">·</span>
-              {scope === 'all' ? (
-                <span>
-                  {isHe ? 'נ׳' : 'F'}: {femaleCriticalCount} / {isHe ? 'ג׳' : 'M'}: {maleCriticalCount}
-                </span>
-              ) : (
-                <span className="text-rose-600 dark:text-rose-400 font-medium">
-                  {isHe ? 'פתח התראות' : 'Review Alerts'} &rarr;
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Upcoming Birthdays (Electric Violet/Blue) */}
-        <div
-          onClick={() => (onNavigateAlertsHub ? onNavigateAlertsHub('birthdays') : onNavigateTab('alerts'))}
-          className="relative overflow-hidden rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-400/70 dark:hover:border-blue-500/50 cursor-pointer transition-all"
-        >
-          <div className="h-1 w-full bg-gradient-to-r from-blue-500 via-indigo-500 to-violet-500" />
-          <div className="p-5">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
-                {t.birthdays} (30d)
-              </span>
-              <Cake className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />
+              <BellRing className={`w-4 h-4 ${criticalExpiring.length > 0 ? 'text-rose-500 dark:text-rose-400' : 'text-indigo-500 dark:text-indigo-400'}`} />
             </div>
             <div className="flex items-baseline gap-2">
               <span className="text-3xl font-extrabold text-slate-900 dark:text-white font-mono tabular-nums">
-                {scopedBirthdays.length}
+                {unifiedAlerts.length}
               </span>
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 {todayBdayCount > 0
                   ? isHe
-                    ? `${todayBdayCount} היום`
-                    : `${todayBdayCount} today`
+                    ? `${todayBdayCount} ימי הולדת היום`
+                    : `${todayBdayCount} birthday today`
                   : isHe
-                  ? 'ב-30 הימים הקרובים'
-                  : 'next 30 days'}
+                  ? 'התראות וציוני דרך פעילים'
+                  : 'active alerts & milestones'}
               </span>
             </div>
-            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-              {scope === 'all' ? (
-                <>
-                  <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                    {isHe ? 'נשים' : 'Female'}: {femaleBdayCount}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-blue-600 dark:text-blue-400 font-semibold">
-                    {isHe ? 'גברים' : 'Male'}: {maleBdayCount}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span>
-                    {isHe ? 'היום' : 'Today'}: {todayBdayCount}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-indigo-600 dark:text-indigo-400 font-medium">
-                    {t.alertsHub} &rarr;
-                  </span>
-                </>
-              )}
+            <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+              <span className={criticalExpiring.length > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : ''}>
+                {isHe ? 'חוזים' : 'Contracts'}: {criticalExpiring.length}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
+                {t.birthdays}: {scopedBirthdays.length}
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Card 4: Est. Training Compensation Pool (Pitch Emerald / Cyan) */}
+        {/* Card 3: Est. Training Compensation Pool (Pitch Emerald / Cyan) */}
         <div
           onClick={() => onNavigateTab('compensation')}
           className="relative overflow-hidden rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-400/70 dark:hover:border-emerald-500/50 cursor-pointer transition-all"
@@ -590,522 +555,504 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Live Next Match Center (Selected Male & Female Players) */}
-      <NextMatchWindow
-        players={players}
-        malePlayers={malePlayers}
-        scope={scope}
-        watchedKeys={watchedNextMatchKeys}
-        onChangeWatchedKeys={keys => onChangeWatchedNextMatchKeys?.(keys)}
-        onSelectPlayer={onSelectPlayer}
-        language={language}
-      />
-
-      {/* Compact Side-by-Side Priority Radar: Urgent Contracts (L) & Upcoming Birthdays (R) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Urgent Contracts Panel */}
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
-          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                {isHe ? 'התראות חוזה דחופות (עד 30 יום)' : 'Urgent Contract Radar (≤30d)'}
-              </h2>
-              <span className="text-xs font-mono tabular-nums text-amber-700 dark:text-amber-400 font-bold">
-                ({criticalExpiring.length})
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => (onNavigateAlertsHub ? onNavigateAlertsHub('contracts') : onNavigateTab('alerts'))}
-              className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 flex items-center gap-1"
-            >
-              <span>{t.alertsHub}</span>
-              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-            </button>
-          </div>
-
-          {criticalExpiring.length > 0 ? (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {criticalExpiring.slice(0, 5).map(({ player, rosterType }) => {
-                const days = getContractDaysRemaining(player.contractExpiryDate);
-                return (
-                  <div
-                    key={`${rosterType}-${player.id}`}
-                    className="px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors flex items-center justify-between gap-3"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSelectPlayer(player, rosterType)}
-                      className="min-w-0 flex-1 text-left rtl:text-right"
-                    >
-                      <div className="text-sm font-semibold text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 truncate">
-                        {player.name}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
-                        <span
-                          className={`font-semibold ${
-                            rosterType === 'female'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-blue-600 dark:text-blue-400'
-                          }`}
-                        >
-                          {divisionLabel(rosterType)}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">{player.clubName}</span>
-                        {player.assignedAgent && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="truncate">{player.assignedAgent}</span>
-                          </>
-                        )}
-                      </div>
-                    </button>
-
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="text-xs font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400">
-                        {days < 0 ? `${Math.abs(days)}d ${t.expiredOverdue}` : `${days}d`}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onOpenQuickExtend(player, rosterType)}
-                        className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors whitespace-nowrap shrink-0"
-                      >
-                        {t.extend}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 flex-1 flex items-center justify-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>
-                {isHe
-                  ? 'אין חוזים דחופים להארכה ב-30 הימים הקרובים.'
-                  : 'No urgent contracts expiring in the next 30 days.'}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Upcoming Birthdays Panel */}
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
-          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Cake className="w-4 h-4 text-rose-500 shrink-0" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                {t.birthdayRadarTitle}
-              </h2>
-              <span className="text-xs font-mono tabular-nums text-rose-600 dark:text-rose-400 font-bold">
-                ({scopedBirthdays.length})
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => (onNavigateAlertsHub ? onNavigateAlertsHub('birthdays') : onNavigateTab('alerts'))}
-              className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 flex items-center gap-1"
-            >
-              <span>{t.birthdays}</span>
-              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-            </button>
-          </div>
-
-          {scopedBirthdays.length > 0 ? (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {scopedBirthdays.slice(0, 4).map(b => {
-                const country = findCountry(b.player.nationality);
-                return (
-                  <button
-                    key={`${b.rosterType}-${b.player.id}`}
-                    type="button"
-                    onClick={() => onSelectPlayer(b.player, b.rosterType)}
-                    className="w-full px-5 py-3 text-left rtl:text-right hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
-                        {country && <span>{country.flag}</span>}
-                        <span className="truncate">{b.player.name}</span>
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
-                        <span
-                          className={`font-semibold ${
-                            b.rosterType === 'female'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-blue-600 dark:text-blue-400'
-                          }`}
-                        >
-                          {divisionLabel(b.rosterType)}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{t.turningAge.replace('{age}', String(b.upcomingAge))}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{b.formattedDate}</span>
-                      </div>
-                    </div>
-                    <span
-                      className={`text-xs font-mono tabular-nums font-bold shrink-0 ${
-                        b.isToday ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      {b.isToday ? t.birthdayToday : t.birthdayInDays.replace('{days}', String(b.daysUntil))}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 flex-1 flex items-center justify-center gap-2">
-              <Cake className="w-4 h-4 text-slate-400" />
-              <span>{t.noUpcomingBirthdays}</span>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Unified Agent Portfolio & Squad Balance Strip */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              {isHe ? 'חלוקת סגל לפי סוכן מטפל ומאזן עמדות' : 'Agent Portfolio & Squad Balance'}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {isHe
-                ? 'שיוך מאוחד של שחקניות נשים (קורל) ושחקני בנים ונוער (כחול) לפי סוכן'
-                : 'Combined Female (coral-rose) and Male (cobalt blue) portfolio distribution across agency representatives'}
-            </p>
-          </div>
-          <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-rose-500 inline-block" />
-              <span>{isHe ? 'נשים' : 'Female'}</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-blue-500 inline-block" />
-              <span>{isHe ? 'גברים/נוער' : 'Male'}</span>
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
-          {agentStats.map(({ agent, fCount, mCount, total, femalePct, malePct, sharePct }) => (
-            <div
-              key={agent.id}
-              className="p-4 rounded-lg bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-2.5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                    {agent.name}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
-                    {agent.phone || agent.email || (isHe ? 'ללא פרטי קשר' : 'No contact info')}
-                  </div>
-                </div>
-                <div className="text-right rtl:text-left shrink-0">
-                  <span className="text-2xl font-extrabold text-gold-600 dark:text-gold-400 font-mono tabular-nums">
-                    {total}
-                  </span>
-                  <span className="block text-[11px] font-semibold text-slate-500 font-mono tabular-nums">
-                    {sharePct}%
-                  </span>
-                </div>
-              </div>
-
-              {/* Dual-division stacked progress bar */}
-              <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden flex">
-                {femalePct > 0 && (
-                  <div
-                    className="h-full bg-rose-500 transition-all"
-                    style={{ width: `${femalePct}%` }}
-                  />
-                )}
-                {malePct > 0 && (
-                  <div
-                    className="h-full bg-blue-500 transition-all"
-                    style={{ width: `${malePct}%` }}
-                  />
-                )}
-              </div>
-
-              <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                  {isHe ? 'נשים' : 'Female'}: {fCount}
-                </span>
-                <span className="text-blue-600 dark:text-blue-400 font-semibold">
-                  {isHe ? 'גברים' : 'Male'}: {mCount}
-                </span>
-              </div>
-            </div>
-          ))}
-
-          {/* Squad Position Balance & Unassigned Summary */}
-          <div className="p-4 rounded-lg bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">
-                {t.metricBalanceTitle}
-              </span>
-              <span className="text-slate-500 font-mono tabular-nums">
-                {t.unassigned}: <strong>{unassignedCount}</strong>
-              </span>
-            </div>
-
-            <div className="grid grid-cols-4 gap-2 text-center font-mono tabular-nums">
-              {[
-                { label: 'GK', val: posCount.GK, tone: 'text-amber-600 dark:text-amber-400 border-amber-200/70 dark:border-amber-800/40' },
-                { label: 'DEF', val: posCount.DEF, tone: 'text-blue-600 dark:text-blue-400 border-blue-200/70 dark:border-blue-800/40' },
-                { label: 'MID', val: posCount.MID, tone: 'text-emerald-600 dark:text-emerald-400 border-emerald-200/70 dark:border-emerald-800/40' },
-                { label: 'FWD', val: posCount.FWD, tone: 'text-rose-600 dark:text-rose-400 border-rose-200/70 dark:border-rose-800/40' }
-              ].map(pos => (
-                <div
-                  key={pos.label}
-                  className={`py-1.5 rounded-md bg-white dark:bg-slate-900 border ${pos.tone}`}
-                >
-                  <span className="block text-[10px] font-bold opacity-80">{pos.label}</span>
-                  <span className="text-sm font-extrabold text-slate-900 dark:text-white">{pos.val}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-              <span>
-                {isHe ? 'מועדונים מיוצגים' : 'Clubs represented'}: <strong className="font-mono tabular-nums">{uniqueClubsCount}</strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('agent-settings')}
-                className="text-gold-700 dark:text-gold-400 font-semibold hover:underline"
-              >
-                {t.agentSettings} &rarr;
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom 2-Column Scouting & Pipeline Split (no duplicate Contracts Expiry Radar) */}
+      {/* ROW 2: 50/50 Match Center (L) & Combined Unified Alerts Feed (R) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-        {/* Foreign Prospects Monitor */}
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between overflow-hidden">
+        {/* Left: Live Next Match Center */}
+        <div className="flex">
+          <NextMatchWindow
+            players={players}
+            malePlayers={malePlayers}
+            scope={scope}
+            watchedKeys={watchedNextMatchKeys}
+            onChangeWatchedKeys={keys => onChangeWatchedNextMatchKeys?.(keys)}
+            onSelectPlayer={onSelectPlayer}
+            onNavigateYouthMatches={() => onNavigateTab('youth-matches')}
+            language={language}
+          />
+        </div>
+
+        {/* Right: Unified Alerts Feed (Contracts & Birthdays together, no toggle) */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col justify-between">
           <div>
-            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 min-w-0">
-                <Globe className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                <BellRing className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {isHe ? 'שחקניות זרות ובינלאומיות' : 'Foreign Prospects Monitor'}
+                  {isHe ? 'התראות חוזים וימי הולדת' : 'Contract Alerts & Birthdays'}
                 </h2>
-                <span className="text-xs font-mono tabular-nums text-amber-600 dark:text-amber-400 font-bold">
-                  ({staleForeignProspects.length > 0 ? `${staleForeignProspects.length} ${isHe ? 'ממתינות' : 'stale'}` : foreignProspects.length})
+              </div>
+
+              <div className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 flex items-center gap-2 shrink-0">
+                <span className={criticalExpiring.length > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : ''}>
+                  {isHe ? 'חוזים' : 'Contracts'}: {criticalExpiring.length}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
+                  {t.birthdays}: {scopedBirthdays.length}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={onNavigateForeignProspects}
-                className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 flex items-center gap-1"
-              >
-                <span>{t.exploreAll}</span>
-                <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-              </button>
             </div>
 
-            <div className="grid grid-cols-3 divide-x rtl:divide-x-reverse divide-slate-100 dark:divide-slate-800 border-b border-slate-100 dark:border-slate-800 text-center">
-              <div className="py-3 px-2">
-                <div className={`text-lg font-extrabold font-mono tabular-nums ${
-                  staleForeignProspects.length > 0
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-slate-900 dark:text-white'
-                }`}>
-                  {staleForeignProspects.length}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {isHe ? 'ללא שינוי 5+ ימים' : 'Stale 5+ Days'}
-                </div>
-              </div>
-              <div className="py-3 px-2">
-                <div className="text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {foreignProspects.length}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {isHe ? 'סה״כ זרות' : 'Foreign Pool'}
-                </div>
-              </div>
-              <div className="py-3 px-2">
-                <div className="text-lg font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                  {totalForeignClubOffers}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {isHe ? 'הצעות לקבוצות' : 'Club Offers'}
-                </div>
-              </div>
-            </div>
-
-            {staleForeignProspects.length > 0 ? (
+            {unifiedAlerts.length > 0 ? (
               <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {staleForeignProspects.slice(0, 4).map(fp => {
-                  const daysStale = getDaysSinceForeignStatusChange(fp);
+                {unifiedAlerts.slice(0, 5).map(item => {
+                  if (item.kind === 'contract') {
+                    const { player, rosterType, days } = item;
+                    return (
+                      <div
+                        key={item.key}
+                        className="px-5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors flex items-center justify-between gap-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectPlayer(player, rosterType)}
+                          className="min-w-0 flex-1 text-left rtl:text-right"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <AlertTriangle className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400 shrink-0" />
+                            <span className="text-sm font-semibold text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 truncate">
+                              {player.name}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
+                            <span className="font-semibold text-rose-600 dark:text-rose-400 shrink-0">
+                              {isHe ? 'התראת חוזה' : 'Contract Alert'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={`font-semibold ${
+                                rosterType === 'female'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-blue-600 dark:text-blue-400'
+                              }`}
+                            >
+                              {divisionLabel(rosterType)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate">{player.clubName}</span>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span className="text-xs font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400">
+                            {days < 0 ? `${Math.abs(days)}d ${t.expiredOverdue}` : `${days}d`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onOpenQuickExtend(player, rosterType)}
+                            className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors whitespace-nowrap shrink-0"
+                          >
+                            {t.extend}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const b = item.birthday;
+                  const country = findCountry(b.player.nationality);
                   return (
                     <button
-                      key={fp.id}
+                      key={item.key}
                       type="button"
-                      onClick={() => onSelectForeignProspect(fp)}
-                      className="w-full px-5 py-3 text-left rtl:text-right hover:bg-amber-50/40 dark:hover:bg-amber-950/20 transition-colors flex items-center justify-between gap-2"
+                      onClick={() => onSelectPlayer(b.player, b.rosterType)}
+                      className="w-full px-5 py-2.5 text-left rtl:text-right hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                          {fp.fullName}
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Cake className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
+                          {country && <span className="shrink-0">{country.flag}</span>}
+                          <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                            {b.player.name}
+                          </span>
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                          {fp.nationalityPassport} · {fp.currentClub} · {fp.negotiationStatus}
+                        <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
+                          <span className="font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">
+                            {isHe ? 'יום הולדת' : 'Birthday'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`font-semibold ${
+                              b.rosterType === 'female'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-blue-600 dark:text-blue-400'
+                            }`}
+                          >
+                            {divisionLabel(b.rosterType)}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{t.turningAge.replace('{age}', String(b.upcomingAge))}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums">{b.formattedDate}</span>
                         </div>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-xs font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400 shrink-0">
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>{daysStale}d</span>
+                      <span
+                        className={`text-xs font-mono tabular-nums font-bold shrink-0 ${
+                          b.isToday ? 'text-rose-600 dark:text-rose-400' : 'text-indigo-600 dark:text-indigo-400'
+                        }`}
+                      >
+                        {b.isToday ? t.birthdayToday : t.birthdayInDays.replace('{days}', String(b.daysUntil))}
                       </span>
                     </button>
                   );
                 })}
               </div>
-            ) : foreignProspects.length > 0 ? (
-              <div className="p-6 text-center text-xs text-emerald-700 dark:text-emerald-400 flex items-center justify-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 flex items-center justify-center gap-2 min-h-[140px]">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>
                   {isHe
-                    ? `כל ${foreignProspects.length} השחקניות הזרות עודכנו ב-5 הימים האחרונים.`
-                    : `All ${foreignProspects.length} foreign prospects updated within the last 5 days.`}
+                    ? 'אין התראות חוזים או ימי הולדת ב-30 הימים הקרובים.'
+                    : 'No contract alerts or birthdays in the next 30 days.'}
                 </span>
-              </div>
-            ) : (
-              <div className="p-6 text-center text-xs text-slate-400">
-                {isHe ? 'אין כרגע שחקניות זרות במעקב.' : 'No foreign prospects logged yet.'}
               </div>
             )}
           </div>
 
-          <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between text-xs">
-            <span className="text-slate-500 dark:text-slate-400">
-              {isHe ? 'מעקב ייצוג ושיבוץ בישראל ואירופה' : 'Israel & Europe placement pipeline'}
+          <div className="px-5 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between text-xs gap-2">
+            <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+              {isHe
+                ? `חוזים מתקרבים (31–90 יום): ${upcoming90Days.length}`
+                : `Approaching contracts (31–90d): ${upcoming90Days.length}`}
             </span>
             <button
               type="button"
-              onClick={onNavigateForeignProspects}
-              className="font-semibold text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+              onClick={() => onNavigateTab('alerts')}
+              className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 flex items-center gap-1"
             >
-              {isHe ? 'נהל זרות' : 'Manage Foreign'} &rarr;
+              <span>{t.alertsHub}</span>
+              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </button>
           </div>
         </div>
+      </div>
 
-        {/* In Talk & Match Minutes Tracker */}
+      {/* ROW 3: 50/50 Scouting Pipeline (L) & Agent Portfolio & Squad Balance (R) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+        {/* Left: Unified Scouting Pipeline (Foreign Prospects <-> In Talk & Tracker) */}
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between overflow-hidden">
           <div>
-            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 min-w-0">
-                <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                {pipelinePanelTab === 'foreign' ? (
+                  <Globe className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                ) : (
+                  <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                )}
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {isHe ? 'מועמדות בשיחות ומעקב דקות' : 'In Talk & Match Tracker'}
+                  {isHe ? 'צינור סקאוטינג ומועמדות' : 'Scouting Pipeline'}
                 </h2>
-                <span className="text-xs font-mono tabular-nums text-slate-500 font-bold">
-                  ({prospects.length})
-                </span>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('in-talk')}
-                className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 flex items-center gap-1"
-              >
-                <span>{t.exploreAll}</span>
-                <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-              </button>
-            </div>
 
-            <div className="grid grid-cols-3 divide-x rtl:divide-x-reverse divide-slate-100 dark:divide-slate-800 border-b border-slate-100 dark:border-slate-800 text-center">
-              <div className="py-3 px-2">
-                <div className="text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {localProspectsCount}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {isHe ? 'שיחות מקומיות' : 'Local Talks'}
-                </div>
-              </div>
-              <div className="py-3 px-2">
-                <div className="text-lg font-extrabold font-mono tabular-nums text-sky-700 dark:text-sky-400">
-                  {intlProspectsCount}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {isHe ? 'בינלאומיות' : 'International'}
-                </div>
-              </div>
-              <div
-                onClick={() => onNavigateTab('tracker')}
-                className="py-3 px-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
-              >
-                <div className="text-lg font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                  {trackedPlayers.length}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {isHe ? `מעקב (נ:${femaleTrackedCount} / ג:${maleTrackedCount})` : `Tracked (F:${femaleTrackedCount} / M:${maleTrackedCount})`}
-                </div>
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80">
+                <button
+                  type="button"
+                  onClick={() => setPipelinePanelTab('foreign')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                    pipelinePanelTab === 'foreign'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <span>{isHe ? 'זרות' : 'Foreign'}</span>
+                  <span className={`font-mono tabular-nums text-[11px] ${
+                    staleForeignProspects.length > 0 ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-400'
+                  }`}>
+                    {foreignProspects.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPipelinePanelTab('in-talk')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                    pipelinePanelTab === 'in-talk'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <span>{isHe ? 'בשיחות' : 'In Talk'}</span>
+                  <span className="font-mono tabular-nums text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
+                    {prospects.length}
+                  </span>
+                </button>
               </div>
             </div>
 
-            {prospects.length > 0 ? (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {prospects.slice(0, 4).map(prospect => (
-                  <div
-                    key={prospect.id}
-                    className="px-5 py-3 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => onSelectProspect(prospect)}
-                        className="text-sm font-semibold text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 truncate block text-left rtl:text-right"
-                      >
-                        {prospect.name}
-                      </button>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {prospect.scope} · {prospect.currentClub} · {prospect.talkStage}
-                      </div>
+            {pipelinePanelTab === 'foreign' ? (
+              <>
+                <div className="grid grid-cols-3 divide-x rtl:divide-x-reverse divide-slate-100 dark:divide-slate-800 border-b border-slate-100 dark:border-slate-800 text-center">
+                  <div className="py-2.5 px-2">
+                    <div className={`text-base font-extrabold font-mono tabular-nums ${
+                      staleForeignProspects.length > 0
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-slate-900 dark:text-white'
+                    }`}>
+                      {staleForeignProspects.length}
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onSelectProspect(prospect)}
-                      className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 shrink-0"
-                    >
-                      {prospect.videoUrl?.trim() && <Play className="w-3 h-3" />}
-                      <span>{isHe ? 'פתיחה' : 'Open'}</span>
-                    </button>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHe ? 'ללא שינוי 5+ ימים' : 'Stale 5+ Days'}
+                    </div>
                   </div>
-                ))}
-              </div>
+                  <div className="py-2.5 px-2">
+                    <div className="text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+                      {foreignProspects.length}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHe ? 'מאגר זרות' : 'Foreign Pool'}
+                    </div>
+                  </div>
+                  <div className="py-2.5 px-2">
+                    <div className="text-base font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {totalForeignClubOffers}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHe ? 'הצעות לקבוצות' : 'Club Offers'}
+                    </div>
+                  </div>
+                </div>
+
+                {prioritizedForeignProspects.length > 0 ? (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {prioritizedForeignProspects.slice(0, 4).map(fp => {
+                      const daysStale = getDaysSinceForeignStatusChange(fp);
+                      const isStale = daysStale >= FOREIGN_STATUS_STALE_DAYS;
+                      return (
+                        <button
+                          key={fp.id}
+                          type="button"
+                          onClick={() => onSelectForeignProspect(fp)}
+                          className={`w-full px-5 py-2.5 text-left rtl:text-right transition-colors flex items-center justify-between gap-2 ${
+                            isStale
+                              ? 'hover:bg-amber-50/40 dark:hover:bg-amber-950/20'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                              {fp.fullName}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              {fp.nationalityPassport} · {fp.currentClub} · {fp.negotiationStatus}
+                            </div>
+                          </div>
+                          <span className={`inline-flex items-center gap-1 text-xs font-mono tabular-nums font-bold shrink-0 ${
+                            isStale ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'
+                          }`}>
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>{daysStale}d</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="p-6 text-center text-xs text-slate-400">
+                    {isHe ? 'אין כרגע שחקניות זרות במעקב.' : 'No foreign prospects logged yet.'}
+                  </div>
+                )}
+              </>
             ) : (
-              <div className="p-6 text-center text-xs text-slate-400">
-                {isHe ? 'אין מועמדות פעילות בשיחות.' : 'No active talks in pipeline.'}
-              </div>
+              <>
+                <div className="grid grid-cols-3 divide-x rtl:divide-x-reverse divide-slate-100 dark:divide-slate-800 border-b border-slate-100 dark:border-slate-800 text-center">
+                  <div className="py-2.5 px-2">
+                    <div className="text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+                      {localProspectsCount}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHe ? 'שיחות מקומיות' : 'Local Talks'}
+                    </div>
+                  </div>
+                  <div className="py-2.5 px-2">
+                    <div className="text-base font-extrabold font-mono tabular-nums text-sky-700 dark:text-sky-400">
+                      {intlProspectsCount}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHe ? 'בינלאומיות' : 'International'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('tracker')}
+                    className="py-2.5 px-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                  >
+                    <div className="text-base font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {trackedPlayers.length}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHe ? `מעקב (${femaleTrackedCount}נ / ${maleTrackedCount}ג)` : `Tracked (F:${femaleTrackedCount} / M:${maleTrackedCount})`}
+                    </div>
+                  </button>
+                </div>
+
+                {prospects.length > 0 ? (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {prospects.slice(0, 4).map(prospect => (
+                      <div
+                        key={prospect.id}
+                        className="px-5 py-2.5 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => onSelectProspect(prospect)}
+                            className="text-sm font-semibold text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 truncate block text-left rtl:text-right"
+                          >
+                            {prospect.name}
+                          </button>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {prospect.scope} · {prospect.currentClub} · {prospect.talkStage}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onSelectProspect(prospect)}
+                          className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 shrink-0"
+                        >
+                          {prospect.videoUrl?.trim() && <Play className="w-3 h-3" />}
+                          <span>{isHe ? 'פתיחה' : 'Open'}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-6 text-center text-xs text-slate-400">
+                    {isHe ? 'אין מועמדות פעילות בשיחות.' : 'No active talks in pipeline.'}
+                  </div>
+                )}
+              </>
             )}
           </div>
 
-          <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-              <Activity className="w-3.5 h-3.5 text-emerald-600" />
-              <span>
-                {isHe
-                  ? `${trackedPlayers.length} שחקנים/ות במעקב דקות משחק`
-                  : `${trackedPlayers.length} players in Match Minutes Tracker`}
+          <div className="px-5 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between text-xs gap-2">
+            {pipelinePanelTab === 'foreign' ? (
+              <>
+                <span className="text-slate-500 dark:text-slate-400 truncate">
+                  {isHe ? 'מעקב ייצוג ושיבוץ בישראל ואירופה' : 'Israel & Europe placement pipeline'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onNavigateForeignProspects}
+                  className="font-semibold text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 flex items-center gap-1"
+                >
+                  <span>{isHe ? 'נהל זרות' : 'Manage Foreign'}</span>
+                  <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('tracker')}
+                  className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 truncate"
+                >
+                  <Activity className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate">
+                    {isHe ? `${trackedPlayers.length} במעקב דקות` : `${trackedPlayers.length} in Match Tracker`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('in-talk')}
+                  className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 flex items-center gap-1"
+                >
+                  <span>{t.exploreAll}</span>
+                  <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Agent Portfolio & Squad Balance */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between overflow-hidden">
+          <div>
+            <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0">
+                <Users className="w-4 h-4 text-gold-600 dark:text-gold-400 shrink-0" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {isHe ? 'תיק סוכנים ומאזן עמדות' : 'Agent Portfolio & Squad Balance'}
+                </h2>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-xs bg-rose-500 inline-block" />
+                  <span>{isHe ? 'נשים' : 'Female'}</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-xs bg-blue-500 inline-block" />
+                  <span>{isHe ? 'גברים/נוער' : 'Male'}</span>
+                </span>
+              </div>
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              {agentStats.map(({ agent, fCount, mCount, total, femalePct, malePct, sharePct }) => (
+                <div key={agent.id} className="px-5 py-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        {agent.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
+                        {isHe ? 'נשים' : 'Female'}: {fCount} · {isHe ? 'גברים' : 'Male'}: {mCount}
+                      </div>
+                    </div>
+                    <div className="text-right rtl:text-left shrink-0 flex items-baseline gap-1.5 font-mono tabular-nums">
+                      <span className="text-lg font-extrabold text-gold-600 dark:text-gold-400">
+                        {total}
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        ({sharePct}%)
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Dual-division stacked progress bar */}
+                  <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+                    {femalePct > 0 && (
+                      <div
+                        className="h-full bg-rose-500 transition-all"
+                        style={{ width: `${femalePct}%` }}
+                      />
+                    )}
+                    {malePct > 0 && (
+                      <div
+                        className="h-full bg-blue-500 transition-all"
+                        style={{ width: `${malePct}%` }}
+                      />
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Squad Position Balance Strip */}
+          <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30">
+            <div className="px-5 py-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800/70">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                {t.metricBalanceTitle}
               </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('tracker')}
-              className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
-            >
-              {t.playerTracker} &rarr;
-            </button>
+              <span className="font-mono tabular-nums">
+                {isHe ? 'מועדונים' : 'Clubs'}: <strong className="text-slate-700 dark:text-slate-200">{uniqueClubsCount}</strong>
+                <span aria-hidden="true"> · </span>
+                {t.unassigned}: <strong className="text-slate-700 dark:text-slate-200">{unassignedCount}</strong>
+              </span>
+            </div>
+            <div className="grid grid-cols-4 divide-x rtl:divide-x-reverse divide-slate-100 dark:divide-slate-800 text-center font-mono tabular-nums">
+              {[
+                { label: 'GK', val: posCount.GK, tone: 'text-amber-600 dark:text-amber-400' },
+                { label: 'DEF', val: posCount.DEF, tone: 'text-blue-600 dark:text-blue-400' },
+                { label: 'MID', val: posCount.MID, tone: 'text-emerald-600 dark:text-emerald-400' },
+                { label: 'FWD', val: posCount.FWD, tone: 'text-rose-600 dark:text-rose-400' }
+              ].map(pos => (
+                <div key={pos.label} className="py-2.5 px-2">
+                  <span className={`block text-[10px] font-bold ${pos.tone}`}>{pos.label}</span>
+                  <span className="text-sm font-extrabold text-slate-900 dark:text-white">{pos.val}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

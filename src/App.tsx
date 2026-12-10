@@ -956,14 +956,20 @@ export default function App() {
     getUpcomingBirthdays(players, 30).length +
     getUpcomingBirthdays(malePlayers, 30).length;
 
-  // Male Youth Roster count (U14-U17) for Sidebar Youth Matches badge
-  const maleYouthU14ToU17Count = useMemo(() => {
+  // Male Youth Roster count (U14-U19) for Sidebar Youth Matches badge
+  const maleYouthMatchesCount = useMemo(() => {
     return malePlayers.filter(p => {
-      if (p.youthCategory === 'U14' || p.youthCategory === 'U15' || p.youthCategory === 'U16' || p.youthCategory === 'U17') {
+      if (
+        p.youthCategory === 'U14' ||
+        p.youthCategory === 'U15' ||
+        p.youthCategory === 'U16' ||
+        p.youthCategory === 'U17' ||
+        p.youthCategory === 'U19'
+      ) {
         return true;
       }
-      if (p.youthCategory === 'U19' || p.youthCategory === 'Senior') return false;
-      return typeof p.age === 'number' && p.age >= 12 && p.age <= 17;
+      if (p.youthCategory === 'Senior') return false;
+      return typeof p.age === 'number' && p.age >= 12 && p.age <= 19;
     }).length;
   }, [malePlayers]);
 
@@ -1928,7 +1934,7 @@ export default function App() {
         setActiveTab={setActiveTab}
         playerCount={players.length}
         malePlayerCount={malePlayers.length}
-        youthMatchesCount={maleYouthU14ToU17Count}
+        youthMatchesCount={maleYouthMatchesCount}
         prospectCount={prospects.length + foreignProspects.length}
         criticalAlertsCount={criticalAlertsCount}
         upcomingBirthdaysCount={upcomingBirthdaysCount}

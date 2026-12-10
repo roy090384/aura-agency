@@ -31,6 +31,8 @@ async function startServer() {
         return;
       }
 
+      // Sports-site lookup (Sofascore / 365Scores / FotMob / web search) is restricted to Women's Football only;
+      // Male Youth U14-U19 fixtures are served via /api/youth-matches (JuniorLeague).
       const items: NextMatchRequestItem[] = rawPlayers.slice(0, 24).map((p: any) => ({
         key: String(p?.key || '').slice(0, 140),
         playerId: String(p?.playerId || '').slice(0, 128),
@@ -40,7 +42,7 @@ async function startServer() {
         league: typeof p?.league === 'string' ? p.league.slice(0, 128) : undefined,
         youthCategory: typeof p?.youthCategory === 'string' ? p.youthCategory.slice(0, 16) : undefined,
         nationality: typeof p?.nationality === 'string' ? p.nationality.slice(0, 64) : undefined,
-      })).filter((item: NextMatchRequestItem) => Boolean(item.key && item.playerId));
+      })).filter((item: NextMatchRequestItem) => Boolean(item.key && item.playerId && item.rosterType === 'female'));
 
       const results = await Promise.all(
         items.map((item) => lookupNextMatch(item, forceRefresh))
