@@ -23,7 +23,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Trophy,
-  ArrowUpRight
+  ArrowRight
 } from 'lucide-react';
 import { getClubLogoUrl } from '../utils/clubShields';
 
@@ -38,6 +38,7 @@ interface TimelineMatchNode {
   kind: 'female' | 'youth';
   player?: Player;
   playerName: string;
+  allPlayerNames?: string[];
   playerPhotoUrl?: string;
   playerClubName: string;
   extraPlayersCount: number;
@@ -66,6 +67,7 @@ const YOUTH_MATCHES_CACHE_KEY = 'aura_youth_matches_jl_v5';
 const CLIENT_CACHE_TTL_MS = 30 * 60 * 1000;
 const YOUTH_CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_WATCHED_PLAYERS = 24;
+const PAGE_SIZE = 4;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const LIVE_WINDOW_PAST_MS = 2 * 60 * 60 * 1000;
 
@@ -87,18 +89,18 @@ function resolveYouthTier(player: Player): SupportedYouthMatchTier | null {
   return null;
 }
 
-function getTierBadgeClasses(tier: SupportedYouthMatchTier): string {
+function getTierTextColor(tier: SupportedYouthMatchTier): string {
   switch (tier) {
     case 'U14':
-      return 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40';
+      return 'text-cyan-600 dark:text-cyan-400';
     case 'U15':
-      return 'bg-violet-500/20 text-violet-300 border-violet-500/40';
+      return 'text-violet-600 dark:text-violet-400';
     case 'U16':
-      return 'bg-blue-500/20 text-blue-300 border-blue-500/40';
+      return 'text-blue-600 dark:text-blue-400';
     case 'U17':
-      return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+      return 'text-emerald-600 dark:text-emerald-400';
     case 'U19':
-      return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+      return 'text-amber-600 dark:text-amber-400';
   }
 }
 
@@ -124,14 +126,12 @@ function saveCachedMatches(cache: Record<string, NextMatchInfo>) {
   }
 }
 
-function getPlayerLastName(fullName: string): string {
+function getInitials(fullName: string): string {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length <= 1) return fullName.trim();
-  const last = parts[parts.length - 1];
-  if (parts.length >= 3 && /^(jr\.?|sr\.?|ii|iii)$/i.test(last)) {
-    return `${parts[parts.length - 2]} ${last}`;
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
   }
-  return last;
+  return fullName.slice(0, 2).toUpperCase() || 'PL';
 }
 
 function getClubMonogram(clubName: string): string {
@@ -153,17 +153,17 @@ function getCompactCountdown(
 ): { label: string; isLive: boolean; isSoon: boolean } {
   const diffMs = kickoffMs - nowMs;
   if (diffMs <= 0 && diffMs >= -LIVE_WINDOW_PAST_MS) {
-    return { label: isHe ? 'חי' : 'LIVE', isLive: true, isSoon: true };
+    return { label: isHe ? 'שידור חי' : 'LIVE', isLive: true, isSoon: true };
   }
 
   const diffHours = diffMs / (1000 * 60 * 60);
   if (diffHours < 24) {
     const roundedH = Math.max(1, Math.round(diffHours));
     if (roundedH >= 24) {
-      return { label: isHe ? '1 י׳' : '1d', isLive: false, isSoon: true };
+      return { label: isHe ? 'בעוד יום' : 'in 1d', isLive: false, isSoon: true };
     }
     return {
-      label: isHe ? `${roundedH}ש׳` : `${roundedH}h`,
+      label: isHe ? `בעוד ${roundedH}ש׳` : `in ${roundedH}h`,
       isLive: false,
       isSoon: true
     };
@@ -171,7 +171,7 @@ function getCompactCountdown(
 
   const days = Math.min(7, Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24))));
   return {
-    label: isHe ? `${days} י׳` : `${days}d`,
+    label: isHe ? (days === 1 ? 'מחר' : `בעוד ${days} י׳`) : `in ${days}d`,
     isLive: false,
     isSoon: days <= 2
   };
@@ -193,10 +193,9 @@ function formatCompactDayTime(kickoffIso: string, language: Language): string {
   }
 }
 
-const OpponentCrest: React.FC<{ logoUrl?: string; opponentName: string; sizeClass?: string }> = ({
+const OpponentCrest: React.FC<{ logoUrl?: string; opponentName: string }> = ({
   logoUrl,
-  opponentName,
-  sizeClass = 'w-7 h-7'
+  opponentName
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -206,10 +205,11 @@ const OpponentCrest: React.FC<{ logoUrl?: string; opponentName: string; sizeClas
 
   if (logoUrl && !imgFailed) {
     return (
-      <div className={`${sizeClass} rounded-full bg-white ring-2 ring-slate-900 p-0.5 flex items-center justify-center shrink-0 shadow-xs`}>
+      <div className="w-9 h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1 flex items-center justify-center shrink-0 shadow-2xs">
         <img
           src={logoUrl}
           alt={opponentName}
+          referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
           className="w-full h-full object-contain"
           loading="lazy"
@@ -221,10 +221,10 @@ const OpponentCrest: React.FC<{ logoUrl?: string; opponentName: string; sizeClas
   return (
     <div
       title={opponentName}
-      className={`${sizeClass} rounded-full bg-slate-800 ring-2 ring-slate-900 border border-slate-700 flex flex-col items-center justify-center shrink-0 text-slate-200`}
+      className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center shrink-0 text-slate-600 dark:text-slate-300"
     >
-      <Shield className="w-2.5 h-2.5 text-slate-400 -mb-0.5" />
-      <span className="text-[7px] font-extrabold leading-none tracking-tighter">
+      <Shield className="w-3 h-3 text-slate-400 -mb-0.5" />
+      <span className="text-[8px] font-bold leading-none tracking-tighter">
         {getClubMonogram(opponentName)}
       </span>
     </div>
@@ -246,15 +246,22 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [showIdleList, setShowIdleList] = useState(false);
   const [pickerSearch, setPickerSearch] = useState('');
+  const [feedFilter, setFeedFilter] = useState<'all' | 'female' | 'youth'>('all');
   const [matchMap, setMatchMap] = useState<Record<string, NextMatchInfo>>(() => loadCachedMatches());
   const [youthMatches, setYouthMatches] = useState<YouthMatchTimelineItem[]>([]);
   const [isLoadingFemale, setIsLoadingFemale] = useState(false);
   const [isLoadingYouth, setIsLoadingYouth] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const [carouselIndex, setCarouselIndex] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
   const initialFetchDoneRef = useRef<Set<string>>(new Set());
 
   const isLoading = isLoadingFemale || isLoadingYouth;
+
+  // Reset sub-filter & page when top-level Dashboard division scope changes
+  useEffect(() => {
+    setFeedFilter('all');
+    setPageIndex(0);
+  }, [scope]);
 
   // Women's Football selector index (only female roster uses Sofascore / 365Scores / FotMob / sports sites)
   const femaleRosterOptions = useMemo<FemaleRosterOption[]>(() => {
@@ -306,13 +313,15 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
   }, [eligibleMaleYouthPlayers]);
 
   // Build unified 7-day timeline combining Women's Football (/api/next-match) & Youth Matches (/api/youth-matches)
-  const { timelineNodes, femaleIdleItems } = useMemo(() => {
+  const { allNodes, femaleNodesCount, youthNodesCount, femaleIdleItems } = useMemo(() => {
     const nowMs = Date.now();
     const minCutoff = nowMs - LIVE_WINDOW_PAST_MS;
     const maxCutoff = nowMs + SEVEN_DAYS_MS;
 
     const nodes: TimelineMatchNode[] = [];
     const idleFemale: FemaleRosterOption[] = [];
+    let fCount = 0;
+    let yCount = 0;
 
     // 1) Women's Football (from Sofascore / 365Scores / FotMob / web sports sites)
     if (scope !== 'male') {
@@ -360,6 +369,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
               countdown: getCompactCountdown(ts, nowMs, isHe)
             });
             addedForOption += 1;
+            fCount += 1;
           }
         }
 
@@ -389,6 +399,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
           kind: 'youth',
           player: matchedPlayer,
           playerName: matchedPlayer?.name || firstParticipant.playerName,
+          allPlayerNames: ym.players.map(p => p.playerName),
           playerPhotoUrl: matchedPlayer?.photoUrl || firstParticipant.photoUrl,
           playerClubName: matchedPlayer?.clubName || firstParticipant.clubName,
           extraPlayersCount: Math.max(0, ym.players.length - 1),
@@ -411,21 +422,28 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
           kickoffMs: ts,
           countdown: getCompactCountdown(ts, nowMs, isHe)
         });
+        yCount += 1;
       }
     }
 
     nodes.sort((a, b) => a.kickoffMs - b.kickoffMs);
-    return { timelineNodes: nodes, femaleIdleItems: idleFemale };
+    return {
+      allNodes: nodes,
+      femaleNodesCount: fCount,
+      youthNodesCount: yCount,
+      femaleIdleItems: idleFemale
+    };
   }, [scope, selectedFemaleItems, matchMap, youthMatches, malePlayerById, isHe]);
 
-  const MAX_VISIBLE_GAMES = 3;
-  const maxCarouselIndex = Math.max(0, timelineNodes.length - MAX_VISIBLE_GAMES);
-  const safeCarouselIndex = Math.min(carouselIndex, maxCarouselIndex);
-  const visibleCarouselNodes = timelineNodes.slice(
-    safeCarouselIndex,
-    safeCarouselIndex + MAX_VISIBLE_GAMES
-  );
-  const hasCarousel = timelineNodes.length > MAX_VISIBLE_GAMES;
+  const timelineNodes = useMemo(() => {
+    if (feedFilter === 'all') return allNodes;
+    return allNodes.filter(n => n.kind === feedFilter);
+  }, [allNodes, feedFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(timelineNodes.length / PAGE_SIZE));
+  const safePageIndex = Math.min(pageIndex, totalPages - 1);
+  const startIdx = safePageIndex * PAGE_SIZE;
+  const visibleNodes = timelineNodes.slice(startIdx, startIdx + PAGE_SIZE);
 
   const fetchFemaleMatches = useCallback(
     async (itemsToFetch: FemaleRosterOption[], forceRefresh = false) => {
@@ -640,191 +658,155 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
   const canRefresh =
     (scope !== 'male' && femaleSelectedCount > 0) ||
     (scope !== 'female' && eligibleMaleYouthPlayers.length > 0);
+  const showSegmentedTabs = scope === 'all' && (femaleSelectedCount > 0 || eligibleMaleYouthPlayers.length > 0);
 
   return (
-    <div className="relative overflow-hidden rounded-xl bg-slate-950 text-white border border-slate-800/90 shadow-md w-full h-full flex flex-col">
-      {/* Top Broadcast Hairline */}
-      <div className="h-0.5 w-full bg-gradient-to-r from-emerald-500 via-gold-400 to-sky-500" />
-      {/* Subtle Ambient Broadcast Glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-12 -left-10 w-44 h-28 rounded-full bg-emerald-500/10 blur-2xl"
-      />
-
-      {/* Compact Single-Line Header */}
-      <div className="relative px-3 py-2 border-b border-white/10 flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-6 h-6 rounded-md bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0">
-            <CalendarClock className="w-3.5 h-3.5 text-emerald-400" />
+    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col justify-between w-full h-full">
+      <div className="flex-1 flex flex-col min-h-0">
+        {/* Card Header — cohesive with Contract Alerts & Birthdays */}
+        <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0">
+            <CalendarClock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+              {isHe ? 'מרכז משחקים (7 ימים)' : 'Match Center (7d)'}
+            </h2>
+            <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500 shrink-0">
+              · {timelineNodes.length}
+            </span>
           </div>
-          <h2 className="text-xs font-bold tracking-tight text-white truncate">
-            {isHe ? 'מרכז משחקים' : 'Match Center'}
-          </h2>
-          <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] font-bold font-mono tabular-nums text-emerald-300 shrink-0">
-            {hasCarousel
-              ? `${safeCarouselIndex + 1}–${safeCarouselIndex + visibleCarouselNodes.length}/${timelineNodes.length}`
-              : `${timelineNodes.length} · 7d`}
-          </span>
 
-          {femaleIdleItems.length > 0 && scope !== 'male' && (
-            <button
-              type="button"
-              onClick={() => setShowIdleList(prev => !prev)}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors shrink-0 ${
-                showIdleList
-                  ? 'bg-slate-800 border-gold-400/50 text-gold-300'
-                  : 'bg-white/5 border-white/10 text-slate-400 hover:text-slate-200 hover:border-white/20'
-              }`}
-              title={isHe ? 'שחקניות ללא משחק ב-7 הימים הקרובים' : 'Watched female players with no match in the next 7 days'}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-              <span className="font-mono tabular-nums">
-                {femaleIdleItems.length} {isHe ? 'פנויות' : 'idle'}
-              </span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {showSegmentedTabs && (
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80">
+                {(
+                  [
+                    { id: 'all', label: isHe ? 'הכל' : 'All', count: allNodes.length },
+                    { id: 'female', label: isHe ? 'נשים' : 'Women', count: femaleNodesCount },
+                    { id: 'youth', label: isHe ? 'נוער' : 'Youth', count: youthNodesCount }
+                  ] as const
+                ).map(tab => {
+                  const active = feedFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setFeedFilter(tab.id);
+                        setPageIndex(0);
+                      }}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 ${
+                        active
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span className="font-mono tabular-nums text-[10px] opacity-75">{tab.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {canRefresh && (
+              <button
+                type="button"
+                disabled={isLoading}
+                title={isHe ? 'רענן לוחות משחקים' : 'Refresh match schedules'}
+                onClick={handleRefreshAll}
+                className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-500' : ''}`} />
+              </button>
+            )}
+
+            {scope !== 'male' && (
+              <button
+                type="button"
+                onClick={() => setIsPickerOpen(true)}
+                title={isHe ? 'בחירת שחקניות נשים מאתרי ספורט' : "Select Women's players (Sofascore & sports sites)"}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-gold-600 hover:bg-gold-700 text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <Users className="w-3 h-3" />
+                <span>{isHe ? 'נשים' : 'Women'}</span>
+                {femaleSelectedCount > 0 && (
+                  <span className="font-mono tabular-nums text-[10px] opacity-90">· {femaleSelectedCount}</span>
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {hasCarousel && (
-            <div className="inline-flex items-center gap-0.5 bg-white/5 border border-white/10 rounded-md p-0.5">
-              <button
-                type="button"
-                aria-label={isHe ? 'משחק קודם' : 'Previous matches'}
-                disabled={safeCarouselIndex === 0}
-                onClick={() => setCarouselIndex(prev => Math.max(0, Math.min(prev, maxCarouselIndex) - 1))}
-                className="w-5 h-5 rounded flex items-center justify-center text-slate-300 hover:bg-white/10 hover:text-white transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-              >
-                <ChevronLeft className="w-3.5 h-3.5 rtl:rotate-180" />
-              </button>
-              <button
-                type="button"
-                aria-label={isHe ? 'משחק הבא' : 'Next matches'}
-                disabled={safeCarouselIndex >= maxCarouselIndex}
-                onClick={() => setCarouselIndex(prev => Math.min(maxCarouselIndex, prev + 1))}
-                className="w-5 h-5 rounded flex items-center justify-center text-slate-300 hover:bg-white/10 hover:text-white transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-              >
-                <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
-              </button>
-            </div>
-          )}
-
-          {canRefresh && (
+        {fetchError && (
+          <div className="px-5 py-1.5 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800/60 text-[11px] text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+            <span className="truncate">{fetchError}</span>
             <button
               type="button"
-              disabled={isLoading}
-              title={isHe ? 'רענן לוחות משחקים' : 'Refresh match schedules'}
-              onClick={handleRefreshAll}
-              className="w-6 h-6 rounded-md bg-white/5 border border-white/10 hover:bg-white/10 flex items-center justify-center text-emerald-400 transition-colors disabled:opacity-50"
+              onClick={() => setFetchError(null)}
+              className="font-semibold hover:underline shrink-0"
             >
-              <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
+              {isHe ? 'סגור' : 'Dismiss'}
             </button>
-          )}
+          </div>
+        )}
 
-          {onNavigateYouthMatches && scope !== 'female' && eligibleMaleYouthPlayers.length > 0 && (
-            <button
-              type="button"
-              onClick={onNavigateYouthMatches}
-              title={isHe ? 'פתח מרכז משחקי נוער המלא' : 'Open full Youth Match Center'}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 transition-colors whitespace-nowrap"
-            >
-              <span>{isHe ? 'נוער' : 'Youth'}</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
-          )}
+        {/* Collapsible Idle Female Players Drawer */}
+        {showIdleList && femaleIdleItems.length > 0 && scope !== 'male' && (
+          <div className="px-5 py-2 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 flex-wrap text-xs">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              {isHe ? 'נשים ללא משחק ב-7 ימים:' : 'Watched women idle (7d):'}
+            </span>
+            {femaleIdleItems.map(option => {
+              const cached = matchMap[option.key];
+              const fallbackUrl =
+                cached?.sourceUrl ||
+                cached?.lookupLinks?.[0]?.url ||
+                `https://www.fotmob.com/search?q=${encodeURIComponent(option.player.clubName)}`;
 
-          {scope !== 'male' && (
-            <button
-              type="button"
-              onClick={() => setIsPickerOpen(true)}
-              title={isHe ? 'בחירת שחקניות נשים מאתרי ספורט' : "Select Women's players (Sofascore & sports sites)"}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold rounded-md bg-gold-600 hover:bg-gold-500 text-white transition-colors whitespace-nowrap"
-            >
-              <Users className="w-3 h-3" />
-              <span>{isHe ? 'נשים' : 'Women'}</span>
-              {femaleSelectedCount > 0 && (
-                <span className="px-1 rounded bg-black/25 text-[10px] font-mono tabular-nums">
-                  {femaleSelectedCount}
+              return (
+                <span
+                  key={option.key}
+                  className="inline-flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-2 py-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectPlayer(option.player, 'female')}
+                    className="font-medium hover:text-emerald-600 dark:hover:text-emerald-400"
+                  >
+                    {option.player.name}
+                  </button>
+                  <a
+                    href={fallbackUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={option.player.clubName}
+                    className="text-slate-400 hover:text-emerald-500"
+                  >
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFemalePlayer(option.key)}
+                    title={isHe ? 'הסר' : 'Remove'}
+                    className="text-slate-400 hover:text-rose-500"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
                 </span>
-              )}
-            </button>
-          )}
-        </div>
-      </div>
+              );
+            })}
+          </div>
+        )}
 
-      {fetchError && (
-        <div className="px-3 py-1 bg-amber-950/60 border-b border-amber-500/30 text-[11px] text-amber-200 flex items-center justify-between gap-2">
-          <span className="truncate">{fetchError}</span>
-          <button
-            type="button"
-            onClick={() => setFetchError(null)}
-            className="text-amber-300 hover:underline font-semibold shrink-0"
-          >
-            {isHe ? 'סגור' : 'Dismiss'}
-          </button>
-        </div>
-      )}
-
-      {/* Collapsible Idle Female Players Drawer (Only when clicked) */}
-      {showIdleList && femaleIdleItems.length > 0 && scope !== 'male' && (
-        <div className="px-3 py-2 bg-slate-900/95 border-b border-white/10 flex items-center gap-1.5 flex-wrap">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mr-1 rtl:mr-0 rtl:ml-1">
-            {isHe ? 'נשים ללא משחק ב-7 ימים:' : 'Women no match in 7d:'}
-          </span>
-          {femaleIdleItems.map(option => {
-            const lastName = getPlayerLastName(option.player.name);
-            const cached = matchMap[option.key];
-            const fallbackUrl =
-              cached?.sourceUrl ||
-              cached?.lookupLinks?.[0]?.url ||
-              `https://www.fotmob.com/search?q=${encodeURIComponent(option.player.clubName)}`;
-
-            return (
-              <span
-                key={option.key}
-                className="inline-flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded bg-white/5 border border-white/10 text-[11px] text-slate-200"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                <button
-                  type="button"
-                  onClick={() => onSelectPlayer(option.player, 'female')}
-                  title={`${option.player.name} · ${option.player.clubName}`}
-                  className="font-semibold hover:text-gold-300"
-                >
-                  {lastName}
-                </button>
-                <a
-                  href={fallbackUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={option.player.clubName}
-                  className="text-slate-400 hover:text-emerald-400"
-                >
-                  <ExternalLink className="w-2.5 h-2.5" />
-                </a>
-                <button
-                  type="button"
-                  onClick={() => handleToggleFemalePlayer(option.key)}
-                  title={isHe ? 'הסר' : 'Remove'}
-                  className="text-slate-500 hover:text-rose-400"
-                >
-                  <X className="w-2.5 h-2.5" />
-                </button>
-              </span>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Compact Bento Dock Body */}
-      <div className="px-3.5 py-3 flex-1 flex flex-col justify-center">
-        {timelineNodes.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
-            {visibleCarouselNodes.map(node => {
+        {/* Framed Match Strips Body */}
+        {visibleNodes.length > 0 ? (
+          <div className="p-3 sm:px-4 sm:py-3 space-y-2.5 flex-1">
+            {visibleNodes.map(node => {
               const {
                 kind,
                 player,
                 playerName,
+                allPlayerNames,
                 playerPhotoUrl,
                 playerClubName,
                 extraPlayersCount,
@@ -836,198 +818,292 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
                 countdown
               } = node;
               const isFemale = kind === 'female';
-              const lastName = getPlayerLastName(playerName);
+              const playerTitle =
+                allPlayerNames && allPlayerNames.length > 1
+                  ? `${allPlayerNames.join(', ')} (${playerClubName})`
+                  : `${playerName} (${playerClubName})`;
 
-              const cardTone = countdown.isLive
-                ? 'border-rose-500/70 bg-gradient-to-br from-rose-950/60 via-slate-900 to-slate-900 shadow-[0_0_14px_-4px_rgba(244,63,94,0.6)]'
+              const frameTone = countdown.isLive
+                ? 'bg-rose-50/75 dark:bg-rose-950/30 border-rose-300 dark:border-rose-700/70'
                 : countdown.isSoon
-                ? isFemale
-                  ? 'border-gold-500/45 bg-gradient-to-br from-rose-950/25 via-slate-900 to-slate-900 hover:border-gold-400/75'
-                  : 'border-emerald-500/45 bg-gradient-to-br from-emerald-950/35 via-slate-900 to-slate-900 hover:border-emerald-400/75'
-                : 'border-white/10 bg-slate-900/90 hover:border-white/25';
+                ? 'bg-slate-50/85 dark:bg-slate-800/55 border-slate-200/90 dark:border-slate-700/80 hover:border-gold-400/70 dark:hover:border-gold-500/50 hover:bg-white dark:hover:bg-slate-800/85'
+                : 'bg-slate-50/60 dark:bg-slate-800/35 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-white dark:hover:bg-slate-800/65';
 
               return (
                 <div
                   key={node.nodeId}
-                  className={`relative group/node rounded-lg border p-2 transition-all flex flex-col justify-between gap-1.5 min-w-0 ${cardTone}`}
+                  className={`rounded-xl border px-3.5 py-2.5 transition-all flex items-center justify-between gap-3 group/row ${frameTone}`}
                 >
-                  {/* Top Row: Overlapping Avatar + Crest Lockup & Tier / Countdown */}
-                  <div className="flex items-center justify-between gap-1">
-                    <div className="flex items-center min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => player && onSelectPlayer(player, rosterType)}
-                        title={`${playerName} · ${playerClubName}`}
-                        className="relative z-10 shrink-0 focus:outline-hidden"
-                      >
-                        {playerPhotoUrl ? (
-                          <img
-                            src={playerPhotoUrl}
-                            alt={playerName}
-                            className={`w-7 h-7 rounded-full object-cover ring-2 transition-transform group-hover/node:scale-105 ${
-                              isFemale ? 'ring-rose-500' : 'ring-sky-500'
-                            }`}
-                          />
-                        ) : (
-                          <div
-                            className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-extrabold text-white ring-2 ${
-                              isFemale ? 'bg-rose-600 ring-rose-400' : 'bg-sky-600 ring-sky-400'
-                            }`}
-                          >
-                            {lastName.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                      </button>
-
-                      <div className="-ml-2 rtl:ml-0 rtl:-mr-2 relative z-0 shrink-0">
-                        <OpponentCrest
-                          logoUrl={fixture.opponentLogoUrl}
-                          opponentName={fixture.opponent}
-                          sizeClass="w-7 h-7"
+                  {/* Left: Player Avatar + UPPERCASE Player Name + Unboxed Division/Home-Away Metadata */}
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => player && onSelectPlayer(player, rosterType)}
+                      title={playerTitle}
+                      className="shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500 rounded-full"
+                    >
+                      {playerPhotoUrl ? (
+                        <img
+                          src={playerPhotoUrl}
+                          alt={playerName}
+                          referrerPolicy="no-referrer"
+                          className={`w-9 h-9 rounded-full object-cover ring-2 ${
+                            isFemale
+                              ? 'ring-rose-400/80 dark:ring-rose-500/70'
+                              : 'ring-blue-400/80 dark:ring-blue-500/70'
+                          }`}
                         />
-                      </div>
-
-                      {fixture.isHome !== undefined && (
-                        <span
-                          title={fixture.isHome ? (isHe ? 'בית' : 'Home') : isHe ? 'חוץ' : 'Away'}
-                          className={`ml-1 rtl:ml-0 rtl:mr-1 w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
-                            fixture.isHome
-                              ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                              : 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
+                      ) : (
+                        <div
+                          className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-extrabold text-white ring-2 ${
+                            isFemale
+                              ? 'bg-rose-600 ring-rose-300/60 dark:ring-rose-500/40'
+                              : 'bg-blue-600 ring-blue-300/60 dark:ring-blue-500/40'
                           }`}
                         >
-                          {fixture.isHome ? <Home className="w-2.5 h-2.5" /> : <Plane className="w-2.5 h-2.5" />}
-                        </span>
+                          {getInitials(playerName)}
+                        </div>
                       )}
+                    </button>
 
-                      {youthTier && (
-                        <span
-                          className={`ml-1 rtl:ml-0 rtl:mr-1 px-1 py-0.5 rounded border text-[9px] font-extrabold font-mono leading-none shrink-0 ${getTierBadgeClasses(
-                            youthTier
-                          )}`}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => player && onSelectPlayer(player, rosterType)}
+                          title={playerTitle}
+                          className="text-[13px] font-extrabold uppercase tracking-wide text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 truncate text-left rtl:text-right transition-colors"
                         >
-                          {youthTier}
-                        </span>
-                      )}
-
-                      {isCup && (
-                        <Trophy
-                          aria-label={isHe ? 'גביע' : 'Cup'}
-                          className="ml-1 rtl:ml-0 rtl:mr-1 w-3 h-3 text-amber-400 shrink-0"
-                        />
-                      )}
-                    </div>
-
-                    <span
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold font-mono tabular-nums shrink-0 ${
-                        countdown.isLive
-                          ? 'bg-rose-600 text-white'
-                          : countdown.isSoon
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                          : 'bg-white/10 text-slate-200 border border-white/10'
-                      }`}
-                    >
-                      {countdown.isLive && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                      )}
-                      {countdown.label}
-                    </span>
-                  </div>
-
-                  {/* Bottom Row: Last Name (+extra teammates) + Opponent + Kickoff */}
-                  <div className="min-w-0">
-                    <div className="flex items-center justify-between gap-1">
-                      <button
-                        type="button"
-                        onClick={() => player && onSelectPlayer(player, rosterType)}
-                        title={`${playerName} (${playerClubName})`}
-                        className="text-left rtl:text-right text-xs font-extrabold text-white hover:text-gold-300 truncate transition-colors"
-                      >
-                        {lastName}
+                          {playerName}
+                        </button>
                         {extraPlayersCount > 0 && (
-                          <span className="ml-1 rtl:ml-0 rtl:mr-1 text-[10px] font-bold text-emerald-300">
+                          <span
+                            title={allPlayerNames?.join(', ')}
+                            className="text-[11px] font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400 shrink-0"
+                          >
                             +{extraPlayersCount}
                           </span>
                         )}
-                      </button>
+                      </div>
 
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        {fixture.sourceUrl && (
-                          <a
-                            href={fixture.sourceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title={fixture.competition || fixture.sourceName || 'View match'}
-                            className="p-0.5 rounded text-slate-400 hover:text-emerald-400 transition-colors"
-                          >
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
+                        {isFemale ? (
+                          <span className="font-semibold text-rose-600 dark:text-rose-400 shrink-0">
+                            {isHe ? 'נשים' : 'Women'}
+                          </span>
+                        ) : (
+                          <>
+                            <span
+                              className={`font-bold shrink-0 ${
+                                youthTier ? getTierTextColor(youthTier) : 'text-blue-600 dark:text-blue-400'
+                              }`}
+                            >
+                              {youthTier || (isHe ? 'נוער' : 'Youth')}
+                            </span>
+                            {isCup && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400 shrink-0">
+                                  <Trophy className="w-3 h-3" />
+                                  {isHe ? 'גביע' : 'Cup'}
+                                </span>
+                              </>
+                            )}
+                          </>
                         )}
-                        {isFemale && watchKey && (
-                          <button
-                            type="button"
-                            title={isHe ? 'הסר שחקנית' : `Remove ${playerName}`}
-                            onClick={() => handleToggleFemalePlayer(watchKey)}
-                            className="opacity-0 group-hover/node:opacity-100 p-0.5 rounded text-slate-500 hover:text-rose-400 transition-opacity"
-                          >
-                            <X className="w-2.5 h-2.5" />
-                          </button>
+                        {fixture.isHome !== undefined && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 shrink-0 font-medium text-slate-500 dark:text-slate-400">
+                              {fixture.isHome ? (
+                                <Home className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                              ) : (
+                                <Plane className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                              )}
+                              <span>{fixture.isHome ? (isHe ? 'בית' : 'Home') : isHe ? 'חוץ' : 'Away'}</span>
+                            </span>
+                          </>
                         )}
                       </div>
                     </div>
+                  </div>
 
-                    <div className="flex items-center justify-between gap-1 text-[10px] text-slate-400 min-w-0 mt-0.5">
-                      <span title={fixture.opponent} className="truncate font-medium">
-                        {fixture.isHome === false ? '@ ' : 'vs '}
-                        {fixture.opponent}
-                      </span>
-                      <span className="font-mono tabular-nums text-[9.5px] text-slate-500 shrink-0">
+                  {/* Center-Right: Prominent Opponent Crest (36px) + Opponent Club */}
+                  <div className="flex items-center gap-2.5 min-w-0 max-w-[38%] sm:max-w-[40%]">
+                    <OpponentCrest logoUrl={fixture.opponentLogoUrl} opponentName={fixture.opponent} />
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 leading-none">
+                        {fixture.isHome === false ? (isHe ? 'נגד (חוץ)' : 'Away @') : isHe ? 'נגד' : 'vs'}
+                      </div>
+                      <div
+                        title={fixture.opponent}
+                        className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate mt-0.5"
+                      >
+                        <bdi>{fixture.opponent}</bdi>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Far Right: Kickoff Timestamp + Countdown + Source Action */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="text-right rtl:text-left">
+                      <div
+                        className={`text-xs font-mono tabular-nums font-bold inline-flex items-center gap-1 ${
+                          countdown.isLive
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : countdown.isSoon
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {countdown.isLive && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+                        )}
+                        <span>{countdown.label}</span>
+                      </div>
+                      <div className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
                         {formatCompactDayTime(fixture.kickoffIso, language)}
-                      </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-0.5">
+                      {fixture.sourceUrl && (
+                        <a
+                          href={fixture.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={fixture.competition || fixture.sourceName || 'View fixture'}
+                          className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      {isFemale && watchKey && (
+                        <button
+                          type="button"
+                          title={isHe ? 'הסר שחקנית' : `Remove ${playerName}`}
+                          onClick={() => handleToggleFemalePlayer(watchKey)}
+                          className="opacity-0 group-hover/row:opacity-100 p-1 rounded-md text-slate-400 hover:text-rose-500 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 transition-opacity"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
               );
             })}
           </div>
-        ) : scope === 'female' && femaleSelectedCount === 0 ? (
-          <div className="flex items-center justify-between gap-2.5 rounded-lg border border-dashed border-white/15 bg-white/5 px-3 py-2">
-            <span className="text-[11px] text-slate-300">
-              {isHe
-                ? 'בחרו שחקניות נשים לסנכרון משחקים מ-Sofascore ואתרי הספורט.'
-                : "Select Women's players to sync live fixtures from Sofascore & sports sites."}
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsPickerOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-md bg-gold-600 hover:bg-gold-500 text-white transition-colors shrink-0"
-            >
-              <Plus className="w-3 h-3" />
-              <span>{isHe ? 'בחר שחקניות' : 'Select'}</span>
-            </button>
+        ) : isLoading ? (
+          <div className="p-3 sm:px-4 sm:py-3 space-y-2.5 flex-1">
+            {[1, 2, 3, 4].map(n => (
+              <div
+                key={n}
+                className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/35 px-3.5 py-2.5 flex items-center justify-between gap-3 animate-pulse"
+              >
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-slate-200/70 dark:bg-slate-700/60 shrink-0" />
+                  <div className="space-y-1.5 flex-1">
+                    <div className="h-3.5 w-32 rounded bg-slate-200/70 dark:bg-slate-700/60" />
+                    <div className="h-3 w-24 rounded bg-slate-200/50 dark:bg-slate-700/40" />
+                  </div>
+                </div>
+                <div className="w-9 h-9 rounded-lg bg-slate-200/70 dark:bg-slate-700/60 shrink-0" />
+                <div className="h-5 w-14 rounded bg-slate-200/70 dark:bg-slate-700/60 shrink-0" />
+              </div>
+            ))}
           </div>
         ) : (
-          <div className="rounded-lg border border-dashed border-white/15 bg-white/5 px-3 py-2 text-xs text-slate-300 flex items-center justify-between gap-2">
-            <span>
-              {isLoading
-                ? isHe
-                  ? 'טוען משחקי נשים ונוער ב-7 הימים הקרובים...'
-                  : 'Syncing Women & Youth fixtures for the next 7 days...'
+          <div className="p-6 text-center flex-1 flex flex-col items-center justify-center gap-3 min-h-[220px]">
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
+              {feedFilter === 'female' || (scope === 'female' && femaleSelectedCount === 0)
+                ? femaleSelectedCount === 0
+                  ? isHe
+                    ? 'בחרו שחקניות נשים לסנכרון משחקים מ-Sofascore ואתרי הספורט.'
+                    : "Select Women's players to sync live fixtures from Sofascore & sports sites."
+                  : isHe
+                  ? 'אין משחקי נשים מתוזמנים ב-7 הימים הקרובים לשחקניות שנבחרו.'
+                  : "No Women's fixtures scheduled in the next 7 days for selected players."
                 : isHe
                 ? 'אין משחקים מתוזמנים ב-7 הימים הקרובים.'
-                : 'No Women or Youth fixtures scheduled within the next 7 days.'}
-            </span>
-            {scope !== 'male' && femaleSelectedCount === 0 && (
+                : 'No upcoming fixtures scheduled within the next 7 days.'}
+            </p>
+            {scope !== 'male' && (feedFilter === 'female' || femaleSelectedCount === 0) && (
               <button
                 type="button"
                 onClick={() => setIsPickerOpen(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold rounded-md bg-gold-600 hover:bg-gold-500 text-white transition-colors shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-gold-600 hover:bg-gold-700 text-white transition-colors"
               >
-                <Plus className="w-3 h-3" />
-                <span>{isHe ? 'בחר נשים' : 'Women'}</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isHe ? 'בחירת שחקניות נשים' : "Select Women's Players"}</span>
               </button>
             )}
           </div>
+        )}
+      </div>
+
+      {/* Balanced Card Footer — aligns cleanly with Contract Alerts & Birthdays */}
+      <div className="px-5 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between text-xs gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {timelineNodes.length > PAGE_SIZE ? (
+            <div className="inline-flex items-center gap-1.5 font-mono tabular-nums text-slate-600 dark:text-slate-300">
+              <button
+                type="button"
+                aria-label={isHe ? 'עמוד קודם' : 'Previous fixtures'}
+                disabled={safePageIndex === 0}
+                onClick={() => setPageIndex(p => Math.max(0, p - 1))}
+                className="w-5 h-5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              >
+                <ChevronLeft className="w-3 h-3 rtl:rotate-180" />
+              </button>
+              <span className="text-[11px] font-semibold">
+                {startIdx + 1}–{Math.min(startIdx + PAGE_SIZE, timelineNodes.length)} / {timelineNodes.length}
+              </span>
+              <button
+                type="button"
+                aria-label={isHe ? 'עמוד הבא' : 'Next fixtures'}
+                disabled={safePageIndex >= totalPages - 1}
+                onClick={() => setPageIndex(p => Math.min(totalPages - 1, p + 1))}
+                className="w-5 h-5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              >
+                <ChevronRight className="w-3 h-3 rtl:rotate-180" />
+              </button>
+            </div>
+          ) : (
+            <span className="text-slate-500 dark:text-slate-400 truncate">
+              {scope === 'female'
+                ? isHe
+                  ? 'מקור: Sofascore, 365Scores ו-FotMob'
+                  : 'Source: Sofascore, 365Scores & FotMob'
+                : isHe
+                ? 'JuniorLeague (U14–U19) ואתרי ספורט לנשים'
+                : "JuniorLeague (U14–U19) & Women's sites"}
+            </span>
+          )}
+
+          {femaleIdleItems.length > 0 && scope !== 'male' && (
+            <>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+              <button
+                type="button"
+                onClick={() => setShowIdleList(prev => !prev)}
+                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap shrink-0 underline-offset-2 hover:underline"
+              >
+                {isHe ? `${femaleIdleItems.length} פנויות` : `${femaleIdleItems.length} idle`}
+              </button>
+            </>
+          )}
+        </div>
+
+        {onNavigateYouthMatches && scope !== 'female' && (
+          <button
+            type="button"
+            onClick={onNavigateYouthMatches}
+            className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 flex items-center gap-1"
+          >
+            <span>{isHe ? 'כל משחקי הנוער' : 'Youth Matches'}</span>
+            <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+          </button>
         )}
       </div>
 
@@ -1039,7 +1115,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  {isHe ? "בחירת שחקניות נשים למרכז המשחקים" : "Choose Women's Players for Match Center"}
+                  {isHe ? 'בחירת שחקניות נשים למרכז המשחקים' : "Choose Women's Players for Match Center"}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isHe
@@ -1116,6 +1192,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
                           <img
                             src={item.player.photoUrl}
                             alt={item.player.name}
+                            referrerPolicy="no-referrer"
                             className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200 dark:border-slate-700"
                           />
                         ) : (
