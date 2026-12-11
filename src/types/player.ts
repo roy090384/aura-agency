@@ -252,6 +252,8 @@ export interface Player {
   nationality: string;
   countryCode: string; // ISO 2-letter
   clubName: string;
+  isOnLoan?: boolean;
+  loanClubName?: string;
   league: string;
   position: PlayerPosition;
   secondaryPosition?: string;
@@ -279,6 +281,21 @@ export interface Player {
   femaleRegData?: FemalePlayerRegulationData;
   maleRegData?: MalePlayerRegulationData;
   createdAt: string;
+}
+
+export function getPlayerParentClubName(
+  player: Pick<Player, 'clubName'>
+): string {
+  return (player.clubName || '').trim();
+}
+
+export function getPlayerPlayingClubName(
+  player: Pick<Player, 'clubName' | 'isOnLoan' | 'loanClubName'>
+): string {
+  if (player.isOnLoan && player.loanClubName && player.loanClubName.trim()) {
+    return player.loanClubName.trim();
+  }
+  return (player.clubName || '').trim();
 }
 
 export type ProspectScope = 'Local' | 'International';

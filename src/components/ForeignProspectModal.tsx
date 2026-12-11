@@ -13,6 +13,7 @@ import { ISRAELI_WOMEN_CLUBS, formatWomenClubValue } from '../data/womenClubs';
 import { ISRAELI_MALE_YOUTH_CLUBS, formatMaleClubValue, loadCustomMaleClubs } from '../data/maleClubs';
 import { POSITION_TRANSLATIONS, MALE_POSITION_TRANSLATIONS } from '../translations/translations';
 import { calculateAgeFromBirthDate } from '../utils/birthdayAlerts';
+import { NationalitySelect } from './NationalitySelect';
 import { X, Globe, Plus, Trash2, Building2, Link as LinkIcon, Banknote, ShieldCheck, Users } from 'lucide-react';
 
 interface ForeignProspectModalProps {
@@ -348,16 +349,18 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  {isHe ? 'אזרחות / פירוט דרכון *' : 'Nationality / Passport *'}
-                </label>
-                <input
-                  type="text"
-                  required
+                <NationalitySelect
                   value={nationalityPassport}
-                  onChange={e => setNationalityPassport(e.target.value)}
-                  placeholder={isHe ? 'לדוגמה: ספרד (דרכון אירופי) / ארה"ב' : 'e.g. EU Passport (Spain), USA, Brazil'}
-                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                  onChange={(selectedCountryName, _code, country) => {
+                    setNationalityPassport(selectedCountryName);
+                    if (country?.isEu) {
+                      setPassportCategory('EU Passport');
+                    }
+                  }}
+                  language={language}
+                  label={isHe ? 'אזרחות / דרכון' : 'Nationality / Passport'}
+                  placeholder={isHe ? 'בחר מדינה או חפש...' : 'Select nationality...'}
+                  required
                 />
               </div>
 

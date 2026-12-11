@@ -115,6 +115,9 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
   const [nationality, setNationality] = useState(isMale ? 'Israel' : 'England');
   const [countryCode, setCountryCode] = useState(isMale ? 'IL' : 'GB');
   const [clubName, setClubName] = useState('');
+  const [isOnLoan, setIsOnLoan] = useState(false);
+  const [loanClubName, setLoanClubName] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [league, setLeague] = useState(isMale ? 'Israeli Youth Premier League' : "Barclays Women's Super League");
   const [position, setPosition] = useState<PlayerPosition>('Central Midfield (CM)');
   const [youthCategory, setYouthCategory] = useState<YouthCategory>(isMale ? 'U17' : 'Senior');
@@ -154,6 +157,9 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       setNationality(playerToEdit.nationality);
       setCountryCode(playerToEdit.countryCode);
       setClubName(playerToEdit.clubName);
+      setIsOnLoan(Boolean(playerToEdit.isOnLoan));
+      setLoanClubName(playerToEdit.loanClubName || '');
+      setFormError(null);
       setLeague(playerToEdit.league);
       setPosition(playerToEdit.position);
       setYouthCategory(playerToEdit.youthCategory || (isMale ? 'U17' : 'Senior'));
@@ -185,6 +191,9 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       setNationality(isMale ? 'Israel' : 'England');
       setCountryCode(isMale ? 'IL' : 'GB');
       setClubName('');
+      setIsOnLoan(false);
+      setLoanClubName('');
+      setFormError(null);
       setLeague(isMale ? 'Israeli Youth Premier League' : "Barclays Women's Super League");
       setPosition('Central Midfield (CM)');
       setYouthCategory(isMale ? 'U17' : 'Senior');
@@ -223,6 +232,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       nationality,
       countryCode,
       clubName,
+      isOnLoan,
+      loanClubName,
       league,
       position,
       youthCategory,
@@ -255,6 +266,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       nationality,
       countryCode,
       clubName,
+      isOnLoan,
+      loanClubName,
       league,
       position,
       youthCategory,
@@ -298,9 +311,26 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !clubName.trim()) {
-      alert('Please fill in the player name and current club.');
+      setFormError(
+        language === 'he'
+          ? isOnLoan
+            ? 'יש למלא שם מלא ומועדון אם.'
+            : 'יש למלא שם מלא וקבוצה נוכחית.'
+          : isOnLoan
+          ? 'Please fill in the player name and parent club.'
+          : 'Please fill in the player name and current club.'
+      );
       return;
     }
+    if (isOnLoan && !loanClubName.trim()) {
+      setFormError(
+        language === 'he'
+          ? 'יש לבחור את המועדון אליו השחקן/ית מושאל/ת כעת.'
+          : 'Please select the club the player is currently on loan with.'
+      );
+      return;
+    }
+    setFormError(null);
 
     const useCustomValue =
       resolvedValuation.canCustomize && marketValueManual && Boolean(marketValue.trim());
@@ -314,6 +344,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       nationality: nationality.trim() || (isMale ? 'Israel' : 'England'),
       countryCode: countryCode.trim() || (isMale ? 'IL' : 'GB'),
       clubName: clubName.trim(),
+      isOnLoan: isOnLoan ? true : false,
+      loanClubName: isOnLoan && loanClubName.trim() ? loanClubName.trim() : '',
       league: league.trim() || 'Top Flight',
       position,
       youthCategory,
@@ -386,7 +418,13 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
-          
+          {formError && (
+            <div className="p-3 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-200 text-xs font-semibold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
           {/* Age Tier Selector */}
           <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 space-y-2">
             <div className="flex items-center justify-between">
@@ -444,12 +482,21 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                     value={clubName}
                     onChange={(selectedClub, suggestedLeague) => {
                       setClubName(selectedClub);
-                      if (suggestedLeague) {
+                      setFormError(null);
+                      if (suggestedLeague && !isOnLoan) {
                         setLeague(suggestedLeague);
                       }
                     }}
                     language={language}
-                    label={language === 'he' ? 'קבוצה / מחלקת נוער נוכחית' : 'Current Club / Youth Dept'}
+                    label={
+                      isOnLoan
+                        ? language === 'he'
+                          ? 'מועדון האם (בעל הכרטיס)'
+                          : 'Parent Club (Holding Rights)'
+                        : language === 'he'
+                        ? 'קבוצה / מחלקת נוער נוכחית'
+                        : 'Current Club / Youth Dept'
+                    }
                     required
                   />
                 ) : (
@@ -457,16 +504,98 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                     value={clubName}
                     onChange={(selectedClub, suggestedLeague) => {
                       setClubName(selectedClub);
-                      if (suggestedLeague) {
+                      setFormError(null);
+                      if (suggestedLeague && !isOnLoan) {
                         setLeague(suggestedLeague);
                       }
                     }}
                     language={language}
-                    label={language === 'he' ? 'קבוצה נוכחית' : 'Current Club'}
+                    label={
+                      isOnLoan
+                        ? language === 'he'
+                          ? 'מועדון האם (בעל הכרטיס)'
+                          : 'Parent Club (Holding Rights)'
+                        : language === 'he'
+                        ? 'קבוצה נוכחית'
+                        : 'Current Club'
+                    }
                     required
                   />
                 )}
               </div>
+            </div>
+
+            {/* On Loan from Parent Club Option & Loan Club Selector */}
+            <div className={`p-3.5 rounded-xl border transition-colors space-y-3 ${
+              isOnLoan
+                ? 'border-sky-300 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/25'
+                : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30'
+            }`}>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isOnLoan}
+                  onChange={e => {
+                    const checked = e.target.checked;
+                    setIsOnLoan(checked);
+                    setFormError(null);
+                    if (checked && status === 'Active') {
+                      setStatus('On Loan');
+                    } else if (!checked && status === 'On Loan') {
+                      setStatus('Active');
+                    }
+                  }}
+                  className="mt-0.5 w-4 h-4 accent-sky-600 rounded shrink-0 cursor-pointer"
+                />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    {language === 'he'
+                      ? isMale
+                        ? 'השחקן מושאל ממועדון האם'
+                        : 'השחקנית מושאלת ממועדון האם'
+                      : t.onLoanFromParentClub}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {language === 'he'
+                      ? 'סמן/י אם השחקן/ית שייך/ת למועדון האם ומשחק/ת כעת בהשאלה במועדון אחר. חישוב דמי ההשבחה יתבצע אך ורק לפי מועדון האם.'
+                      : 'Check if currently on loan from parent club. Training compensation will be calculated using the parent club algorithm only.'}
+                  </p>
+                </div>
+              </label>
+
+              {isOnLoan && (
+                <div className="pt-1 border-t border-sky-200/80 dark:border-sky-800/60">
+                  {isMale ? (
+                    <MaleClubSelect
+                      value={loanClubName}
+                      onChange={(selectedLoanClub, suggestedLeague) => {
+                        setLoanClubName(selectedLoanClub);
+                        setFormError(null);
+                        if (suggestedLeague) {
+                          setLeague(suggestedLeague);
+                        }
+                      }}
+                      language={language}
+                      label={language === 'he' ? 'המועדון אליו השחקן מושאל כעת' : t.loanClubLabel}
+                      required
+                    />
+                  ) : (
+                    <WomenClubSelect
+                      value={loanClubName}
+                      onChange={(selectedLoanClub, suggestedLeague) => {
+                        setLoanClubName(selectedLoanClub);
+                        setFormError(null);
+                        if (suggestedLeague) {
+                          setLeague(suggestedLeague);
+                        }
+                      }}
+                      language={language}
+                      label={language === 'he' ? 'המועדון אליו השחקנית מושאלת כעת' : t.loanClubLabel}
+                      required
+                    />
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -495,6 +624,13 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                   onChange={e => setJoinedCurrentClubDate(e.target.value)}
                   className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono-tabular"
                 />
+                {isOnLoan && (
+                  <p className="text-[10px] text-sky-700 dark:text-sky-300 mt-1 leading-snug">
+                    {language === 'he'
+                      ? 'תאריך הצטרפות למועדון האם (לצורך חישוב דמי ההשבחה)'
+                      : 'Date joined Parent Club (used for training compensation)'}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -731,7 +867,13 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                 </label>
                 <select
                   value={status}
-                  onChange={e => setStatus(e.target.value as PlayerStatus)}
+                  onChange={e => {
+                    const nextStatus = e.target.value as PlayerStatus;
+                    setStatus(nextStatus);
+                    if (nextStatus === 'On Loan') {
+                      setIsOnLoan(true);
+                    }
+                  }}
                   className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium"
                 >
                   {STATUSES.map(st => (
@@ -825,6 +967,11 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                         <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                           {t.estimatedAsOf.replace('{date}', formatDatePretty(liveEstimate.targetDate))}
                         </div>
+                        {isOnLoan && clubName.trim() && (
+                          <div className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 mt-0.5 truncate">
+                            {t.calculatedWithParentClubOnly}: {clubName.trim()}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );

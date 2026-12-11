@@ -7,6 +7,7 @@ import {
   MALE_POSITION_TRANSLATIONS,
   getYouthBadgeColor 
 } from '../translations/translations';
+import { isEuCountry } from '../data/countries';
 import { formatSalary } from '../utils/currency';
 import { 
   Globe, 
@@ -852,8 +853,15 @@ export const InTalkWithView: React.FC<InTalkWithViewProps> = ({
                         <div className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
                           {prospect.currentClub} · {prospect.league}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          {posMap[language][prospect.position] || prospect.position} · {prospect.age} {language === 'he' ? 'שנים' : 'yrs'} · {prospect.nationality}
+                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span>
+                            {posMap[language][prospect.position] || prospect.position} · {prospect.age} {language === 'he' ? 'שנים' : 'yrs'} · {prospect.nationality}
+                          </span>
+                          {isEuCountry(prospect.nationality, prospect.countryCode) && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                              {language === 'he' ? 'דרכון אירופי (EU)' : 'EU Passport'}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>

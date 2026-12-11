@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { Player, AgentProfile, Language } from '../types/player';
+import { Player, AgentProfile, Language, getPlayerParentClubName, getPlayerPlayingClubName } from '../types/player';
 import { getUpcomingBirthdays, BirthdayInfo } from '../utils/birthdayAlerts';
 import { TRANSLATIONS, getYouthBadgeColor } from '../translations/translations';
-import { findCountry } from '../data/countries';
+import { isEuCountry } from '../data/countries';
 import { findAgentProfile } from '../data/defaultAgents';
 import {
   Cake,
@@ -60,6 +60,7 @@ export const BirthdaysView: React.FC<BirthdaysViewProps> = ({
       return (
         item.player.name.toLowerCase().includes(q) ||
         item.player.clubName.toLowerCase().includes(q) ||
+        (item.player.loanClubName || '').toLowerCase().includes(q) ||
         (item.player.assignedAgent || '').toLowerCase().includes(q) ||
         (item.player.parentName || '').toLowerCase().includes(q)
       );
@@ -187,7 +188,7 @@ export const BirthdaysView: React.FC<BirthdaysViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredBirthdays.map(b => {
-            const country = findCountry(b.player.nationality);
+            const hasEuPassport = isEuCountry(b.player.nationality, b.player.countryCode);
             const youthCat = b.player.youthCategory || 'Senior';
             const isMalePlayer = b.rosterType === 'male';
             const agentInfo = findAgentProfile(agents, b.player.assignedAgent);
@@ -257,11 +258,18 @@ export const BirthdaysView: React.FC<BirthdaysViewProps> = ({
 
                   <div className="min-w-0 flex-1">
                     <div className="font-bold text-sm text-slate-900 dark:text-white truncate flex items-center gap-1.5">
-                      {country && <span>{country.flag}</span>}
-                      <span>{b.player.name}</span>
+                      <span className="truncate">{b.player.name}</span>
+                      {hasEuPassport && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 shrink-0">
+                          {isHe ? 'דרכון EU' : 'EU Passport'}
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      {b.player.clubName}
+                      {getPlayerPlayingClubName(b.player)}
+                      {b.player.isOnLoan && getPlayerParentClubName(b.player)
+                        ? ` · ${t.onLoanBadge} (${getPlayerParentClubName(b.player)})`
+                        : ''}
                     </div>
                     <div className="text-[11px] text-slate-400 font-mono-tabular mt-1 flex items-center justify-between gap-2">
                       <span>{b.formattedDate} ({b.birthDate})</span>

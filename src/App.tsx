@@ -14,7 +14,8 @@ import {
   NavigationTab,
   TrainingAgreementData,
   TeamMemberRule,
-  WorkspacePermissions
+  WorkspacePermissions,
+  getPlayerPlayingClubName
 } from './types/player';
 import { INITIAL_PLAYERS, INITIAL_PROSPECTS } from './data/mockPlayers';
 import { INITIAL_TRACKED_PLAYERS } from './data/mockTrackedPlayers';
@@ -1078,7 +1079,7 @@ export default function App() {
       ...matchedTracked,
       linkedPlayerId: savedPlayer.id,
       linkedRosterType: rosterType,
-      clubName: savedPlayer.clubName || matchedTracked.clubName,
+      clubName: getPlayerPlayingClubName(savedPlayer) || matchedTracked.clubName,
       league: savedPlayer.league || matchedTracked.league,
       age: savedPlayer.age || matchedTracked.age,
       position: savedPlayer.position || matchedTracked.position,
@@ -1218,7 +1219,7 @@ export default function App() {
           ...matchedTracked,
           linkedPlayerId: updatedPlayer.id,
           linkedRosterType: rosterType,
-          clubName: updatedPlayer.clubName || matchedTracked.clubName,
+          clubName: getPlayerPlayingClubName(updatedPlayer) || matchedTracked.clubName,
           minMinutesClausePct: agreement.minutesThresholdPct,
           minutesCheckpoint: agreement.minutesCheckpoint
         };

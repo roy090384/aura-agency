@@ -5,7 +5,8 @@ import {
   TrackedPlayer,
   TrackerCategory,
   TrainingAgreementData,
-  YouthCategory
+  YouthCategory,
+  getPlayerPlayingClubName
 } from '../types/player';
 import { calculatePlayTimePercentage, getTotalPossibleMinutes } from './trackerCalculations';
 
@@ -198,7 +199,7 @@ export function createSyncedTrackedPlayerFromRoster(
     gender: rosterType === 'female' ? 'Female' : 'Male',
     category: mapYouthCategoryToTrackerCategory(player.youthCategory, rosterType),
     age: player.age || 18,
-    clubName: player.clubName,
+    clubName: getPlayerPlayingClubName(player),
     league: player.league || '',
     position: player.position,
     jerseyNumber: player.jerseyNumber || undefined,
@@ -295,7 +296,7 @@ export function syncExistingTrackedPlayersWithRosters(
       }
     }
 
-    const nextClub = rp.clubName || tp.clubName;
+    const nextClub = getPlayerPlayingClubName(rp) || tp.clubName;
     const nextLeague = rp.league || tp.league;
     const nextAge = rp.age || tp.age;
     const nextPosition = rp.position || tp.position;

@@ -14,7 +14,8 @@ import {
   MaleTransferTrigger,
   MaleTariffCategory,
   MaleYearSettings,
-  MalePlayerRegulationData
+  MalePlayerRegulationData,
+  getPlayerParentClubName
 } from '../types/player';
 
 export type {
@@ -1745,6 +1746,7 @@ export interface PlayerCompensationEstimate {
   status: 'calculated' | 'missing_joined_date' | 'missing_birthdate';
   amountIls: number;
   governingCategory?: ClubCategory;
+  parentClubUsed?: string;
   isEligible: boolean;
   reason?: string;
   targetDate: string;
@@ -1832,6 +1834,7 @@ export function estimatePlayerTrainingCompensation(
       regData?.primaryTeamAppearancesPct !== undefined ||
       regData?.secondaryTeamAppearancesPct !== undefined;
 
+    const parentClub = getPlayerParentClubName(player);
     const femaleInput: FemaleCalculationInput = {
       ageInputMode: 'dob',
       birthDate: player.birthDate,
@@ -1839,7 +1842,7 @@ export function estimatePlayerTrainingCompensation(
       exactAgeAtTransfer: player.age,
       joinedCurrentClubDate: joinedIso || undefined,
       loanPeriods: regData?.loanPeriods || [],
-      isLoanClubOnly: Boolean(regData?.isLoanClubOnly),
+      isLoanClubOnly: player.isOnLoan ? false : Boolean(regData?.isLoanClubOnly),
       transferTrigger:
         regData?.transferTrigger ||
         (regData?.hasTrainingAgreement ? 'END_OF_TRAINING_AGREEMENT' : 'UNILATERAL_NOTICE'),
@@ -1869,6 +1872,7 @@ export function estimatePlayerTrainingCompensation(
     return {
       status: 'calculated',
       amountIls: res.finalCompensation,
+      parentClubUsed: parentClub || undefined,
       isEligible: res.isEligible,
       reason: res.disqualificationReasons[0],
       targetDate: safeTargetDate,
@@ -1878,9 +1882,10 @@ export function estimatePlayerTrainingCompensation(
   }
 
   // Male Roster Estimation (August 2026 IFA Minors <17 Regulations):
-  // Target transfer destination = Category 1; honors player.maleRegData when configured
+  // Always calculate using Parent Club algorithm even when player is currently on loan elsewhere
   const activeClubs = clubs ?? loadIfaClubs();
-  const transferringCategory = lookupClubCategory(player.clubName, activeClubs);
+  const parentClub = getPlayerParentClubName(player);
+  const transferringCategory = lookupClubCategory(parentClub, activeClubs);
   const seasonStartYears = getPlayingSeasonYearRange(joinedDt!, effectiveTargetDt);
   const mReg = player.maleRegData;
 
@@ -1913,7 +1918,7 @@ export function estimatePlayerTrainingCompensation(
   };
 
   const maleInput: MaleCalculationInput = {
-    transferringClubName: player.clubName,
+    transferringClubName: parentClub,
     transferringCategory,
     receivingClubName: 'קטגוריה 1',
     receivingCategory: 1,
@@ -1924,7 +1929,7 @@ export function estimatePlayerTrainingCompensation(
     transferTrigger:
       mReg?.transferTrigger ||
       (mReg?.hasTrainingAgreement ? 'END_OF_TRAINING_AGREEMENT' : 'UNILATERAL_NOTICE'),
-    isLoanClubOnly: Boolean(mReg?.isLoanClubOnly),
+    isLoanClubOnly: player.isOnLoan ? false : Boolean(mReg?.isLoanClubOnly),
     twoConsecutiveSeasons: registeredSeasons >= 2,
     playedAtLeast25PctMinutes: true,
     useMinutesPercentages,
@@ -1954,6 +1959,7 @@ export function estimatePlayerTrainingCompensation(
     status: 'calculated',
     amountIls: res.finalCompensation,
     governingCategory: res.governingCategory,
+    parentClubUsed: parentClub || undefined,
     isEligible: res.isEligible,
     reason: res.disqualificationReasons[0],
     targetDate: safeTargetDate,

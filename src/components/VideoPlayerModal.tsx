@@ -1,5 +1,5 @@
 import React from 'react';
-import { TalkProspect, Player } from '../types/player';
+import { TalkProspect, Player, getPlayerPlayingClubName } from '../types/player';
 import { X, Play, Video, ExternalLink, Award, FileText, CheckCircle2 } from 'lucide-react';
 
 interface VideoPlayerModalProps {
@@ -53,7 +53,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
               {playerOrProspect && (
                 <p className="text-xs text-slate-400 truncate">
                   {'clubName' in playerOrProspect 
-                    ? `${playerOrProspect.name} · ${playerOrProspect.clubName} (${playerOrProspect.position})` 
+                    ? `${playerOrProspect.name} · ${getPlayerPlayingClubName(playerOrProspect)} (${playerOrProspect.position})` 
                     : `${playerOrProspect.name} · ${playerOrProspect.currentClub} (${playerOrProspect.position})`}
                 </p>
               )}

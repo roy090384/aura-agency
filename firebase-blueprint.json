@@ -13,6 +13,8 @@
         "nationality": { "type": "string", "maxLength": 64 },
         "countryCode": { "type": "string", "maxLength": 8 },
         "clubName": { "type": "string", "maxLength": 128 },
+        "isOnLoan": { "type": "boolean" },
+        "loanClubName": { "type": "string", "maxLength": 128 },
         "league": { "type": "string", "maxLength": 128 },
         "position": { "type": "string", "maxLength": 64 },
         "secondaryPosition": { "type": "string", "maxLength": 64 },

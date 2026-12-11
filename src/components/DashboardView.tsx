@@ -8,7 +8,8 @@ import {
   Language,
   Currency,
   NavigationTab,
-  WorkspacePermissions
+  WorkspacePermissions,
+  getPlayerPlayingClubName
 } from '../types/player';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import {
@@ -37,7 +38,6 @@ import {
   Calculator
 } from 'lucide-react';
 import { getUpcomingBirthdays } from '../utils/birthdayAlerts';
-import { findCountry } from '../data/countries';
 import { loadIfaClubs } from '../data/ifaClubs';
 import {
   estimatePlayerTrainingCompensation,
@@ -147,7 +147,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   ).length;
   const seniorCount = visiblePlayers.length - youthCount;
   const uniqueClubsCount = useMemo(
-    () => new Set(visiblePlayers.map(x => x.player.clubName).filter(Boolean)).size,
+    () => new Set(visiblePlayers.map(x => getPlayerPlayingClubName(x.player)).filter(Boolean)).size,
     [visiblePlayers]
   );
 
@@ -629,7 +629,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               {divisionLabel(rosterType)}
                             </span>
                             <span aria-hidden="true">·</span>
-                            <span className="truncate">{player.clubName}</span>
+                            <span className="truncate">{getPlayerPlayingClubName(player)}</span>
                           </div>
                         </button>
 
@@ -650,7 +650,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   }
 
                   const b = item.birthday;
-                  const country = findCountry(b.player.nationality);
                   return (
                     <button
                       key={item.key}
@@ -661,7 +660,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 min-w-0">
                           <Cake className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
-                          {country && <span className="shrink-0">{country.flag}</span>}
                           <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                             {b.player.name}
                           </span>

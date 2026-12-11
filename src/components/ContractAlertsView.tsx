@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Player, Language } from '../types/player';
+import { Player, Language, getPlayerParentClubName, getPlayerPlayingClubName } from '../types/player';
 import {
   getContractDaysRemaining,
   getContractUrgency,
@@ -120,7 +120,8 @@ export const ContractAlertsView: React.FC<ContractAlertsViewProps> = ({
       'Player ID',
       'Name',
       'Age Category',
-      'Current Club',
+      'Active Club',
+      'Parent Club',
       'Assigned Agent',
       'Position',
       'Contract Expiration Date',
@@ -137,7 +138,8 @@ export const ContractAlertsView: React.FC<ContractAlertsViewProps> = ({
         p.id,
         `"${p.name}"`,
         p.youthCategory || 'Senior',
-        `"${p.clubName}"`,
+        `"${getPlayerPlayingClubName(p)}"`,
+        `"${p.isOnLoan ? getPlayerParentClubName(p) : ''}"`,
         `"${p.assignedAgent || ''}"`,
         `"${p.position}"`,
         p.contractExpiryDate,
@@ -235,7 +237,10 @@ export const ContractAlertsView: React.FC<ContractAlertsViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] text-slate-500 block truncate">{p.clubName}</span>
+                        <span className="text-[11px] text-slate-500 block truncate">
+                          {getPlayerPlayingClubName(p)}
+                          {p.isOnLoan && getPlayerParentClubName(p) ? ` · ${t.onLoanBadge} (${getPlayerParentClubName(p)})` : ''}
+                        </span>
                       </div>
                       <div className="text-right rtl:text-left shrink-0">
                         <span className="font-bold text-amber-600 dark:text-amber-400 font-mono-tabular">
@@ -451,7 +456,12 @@ export const ContractAlertsView: React.FC<ContractAlertsViewProps> = ({
                               )}
                             </div>
                             <span className="text-[11px] text-slate-500 block">
-                              {player.clubName} · {posMap[language][player.position] || player.position}
+                              {getPlayerPlayingClubName(player)}
+                              {player.isOnLoan && getPlayerParentClubName(player)
+                                ? ` (${t.onLoanBadge} · ${language === 'he' ? 'מועדון אם:' : 'Parent:'} ${getPlayerParentClubName(player)})`
+                                : ''}
+                              {' · '}
+                              {posMap[language][player.position] || player.position}
                             </span>
                             {player.assignedAgent && (
                               <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold inline-flex items-center gap-1 mt-0.5">

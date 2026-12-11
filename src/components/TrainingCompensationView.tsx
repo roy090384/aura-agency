@@ -30,7 +30,7 @@ import {
   getCategoryLabelHe,
   getCategoryBadgeClasses
 } from '../data/ifaClubs';
-import { Player, Language } from '../types/player';
+import { Player, Language, getPlayerParentClubName } from '../types/player';
 import {
   MALE_TRAINING_AGES,
   MALE_ANNUAL_TARIFFS,
@@ -365,6 +365,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
     const hasApps =
       reg?.primaryTeamAppearancesPct !== undefined || reg?.secondaryTeamAppearancesPct !== undefined;
 
+    const parentClub = getPlayerParentClubName(p) || maleInput.transferringClubName;
     setTransferringCatOverride(null);
     setMaleInput(prev => {
       const nextYearData = { ...prev.yearData };
@@ -381,8 +382,8 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
       }
       return {
         ...prev,
-        transferringClubName: p.clubName || prev.transferringClubName,
-        transferringCategory: lookupClubCategory(p.clubName || prev.transferringClubName, clubs),
+        transferringClubName: parentClub,
+        transferringCategory: lookupClubCategory(parentClub, clubs),
         ageInputMode: p.birthDate ? 'dob' : 'exact_age',
         birthDate: p.birthDate || prev.birthDate,
         exactAgeAtTransfer: p.age,
@@ -390,7 +391,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
         transferTrigger:
           reg?.transferTrigger ||
           (reg?.hasTrainingAgreement ? 'END_OF_TRAINING_AGREEMENT' : 'UNILATERAL_NOTICE'),
-        isLoanClubOnly: Boolean(reg?.isLoanClubOnly),
+        isLoanClubOnly: p.isOnLoan ? false : Boolean(reg?.isLoanClubOnly),
         useMinutesPercentages: Boolean(reg && (hasMinutes || hasApps)),
         clubLacksMinutesRecords: Boolean(reg?.clubLacksMinutesRecords),
         primaryTeamMinutesPct: hasMinutes ? (reg?.primaryTeamMinutesPct ?? 0) : 60,
@@ -450,7 +451,7 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
       transferDate: tDate,
       joinedCurrentClubDate: p.joinedCurrentClubDate || '',
       loanPeriods: loans,
-      isLoanClubOnly: Boolean(reg?.isLoanClubOnly),
+      isLoanClubOnly: p.isOnLoan ? false : Boolean(reg?.isLoanClubOnly),
       transferTrigger:
         reg?.transferTrigger ||
         (reg?.hasTrainingAgreement ? 'END_OF_TRAINING_AGREEMENT' : 'UNILATERAL_NOTICE'),
@@ -754,33 +755,44 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
             /* ================= TRACK 1: MALE INPUTS (AUG 2026 MINORS <17 EDITION) ================= */
             <>
               {/* Quick-Load from Male Youth Roster */}
-              {malePlayers.length > 0 && (
-                <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <Users className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        טעינת נתונים משחקן בסגל הבנים
+              {malePlayers.length > 0 && (() => {
+                const selectedMale = malePlayers.find(item => item.id === selectedMalePlayerId);
+                return (
+                  <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <Users className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <div>
+                          <div className="text-xs font-bold text-slate-900 dark:text-white">
+                            טעינת נתונים משחקן בסגל הבנים
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            טוען תאריך לידה, מועדון אם משחרר, תאריך הצטרפות, השאלות, עילת העברה, דקות והגדרות שנים
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        טוען תאריך לידה, מועדון משחרר, תאריך הצטרפות, השאלות, עילת העברה, דקות והגדרות שנים
-                      </div>
+                      <select
+                        value={selectedMalePlayerId}
+                        onChange={e => handleLoadMalePlayer(e.target.value)}
+                        className="sm:w-72 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                      >
+                        <option value="">בחר שחקן מהסגל (אופציונלי)...</option>
+                        {malePlayers.map(p => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} — {p.clubName}{p.isOnLoan && p.loanClubName ? ` (מושאל ב-${p.loanClubName})` : ''} ({p.age})
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                  </div>
-                  <select
-                    value={selectedMalePlayerId}
-                    onChange={e => handleLoadMalePlayer(e.target.value)}
-                    className="sm:w-64 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
-                  >
-                    <option value="">בחר שחקן מהסגל (אופציונלי)...</option>
-                    {malePlayers.map(p => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} — {p.clubName} ({p.age})
-                      </option>
-                    ))}
-                  </select>
-                </section>
-              )}
+                    {selectedMale?.isOnLoan && (
+                      <div className="px-3 py-2 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 text-[11px] font-semibold text-sky-800 dark:text-sky-300">
+                        השחקן מושאל ממועדון האם <strong>{selectedMale.clubName}</strong>
+                        {selectedMale.loanClubName ? ` אל ${selectedMale.loanClubName}` : ''} — החישוב מתבצע אך ורק לפי מועדון האם.
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
 
               {/* Card 1: Clubs, Governing Category & Bridge Transfer (Art. 31) */}
               <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5 shadow-xs">
@@ -1608,33 +1620,44 @@ export const TrainingCompensationView: React.FC<TrainingCompensationViewProps> =
             /* ================= TRACK 2: FEMALE INPUTS (SEPT 2026 REGULATIONS) ================= */
             <>
               {/* Quick-Load from Female Roster */}
-              {femalePlayers.length > 0 && (
-                <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <Users className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        טעינת נתונים משחקנית בסגל הנשים
+              {femalePlayers.length > 0 && (() => {
+                const selectedFemale = femalePlayers.find(item => item.id === selectedFemalePlayerId);
+                return (
+                  <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <Users className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <div>
+                          <div className="text-xs font-bold text-slate-900 dark:text-white">
+                            טעינת נתונים משחקנית בסגל הנשים
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            טוען תאריך לידה, תאריך הצטרפות למועדון האם, השאלות, דקות, הסכם הכשרה, נבחרת ועונות אימון
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        טוען תאריך לידה, תאריך הצטרפות, השאלות, דקות, הסכם הכשרה, נבחרת ועונות אימון
-                      </div>
+                      <select
+                        value={selectedFemalePlayerId}
+                        onChange={e => handleLoadFemalePlayer(e.target.value)}
+                        className="sm:w-72 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                      >
+                        <option value="">בחרי שחקנית מהסגל (אופציונלי)...</option>
+                        {femalePlayers.map(p => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} — {p.clubName}{p.isOnLoan && p.loanClubName ? ` (מושאלת ב-${p.loanClubName})` : ''} ({p.age})
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                  </div>
-                  <select
-                    value={selectedFemalePlayerId}
-                    onChange={e => handleLoadFemalePlayer(e.target.value)}
-                    className="sm:w-64 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
-                  >
-                    <option value="">בחרי שחקנית מהסגל (אופציונלי)...</option>
-                    {femalePlayers.map(p => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} — {p.clubName} ({p.age})
-                      </option>
-                    ))}
-                  </select>
-                </section>
-              )}
+                    {selectedFemale?.isOnLoan && (
+                      <div className="px-3 py-2 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 text-[11px] font-semibold text-sky-800 dark:text-sky-300">
+                        השחקנית מושאלת ממועדון האם <strong>{selectedFemale.clubName}</strong>
+                        {selectedFemale.loanClubName ? ` אל ${selectedFemale.loanClubName}` : ''} — החישוב מתבצע אך ורק לפי מועדון האם.
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
 
               {/* Card 1: Age (Minor <17 / Adult 17+), Training Agreement, Timing & Playing Time Exemptions */}
               <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-5 shadow-xs">

@@ -6,7 +6,8 @@ import {
   UpcomingMatchFixture,
   SupportedYouthMatchTier,
   YouthMatchTimelineItem,
-  YouthMatchesApiResponse
+  YouthMatchesApiResponse,
+  getPlayerPlayingClubName
 } from '../types/player';
 import {
   CalendarClock,
@@ -307,7 +308,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
 
   const youthRosterFingerprint = useMemo(() => {
     return eligibleMaleYouthPlayers
-      .map(({ player, tier }) => `${player.id}:${tier}:${player.clubName}:${player.league || ''}`)
+      .map(({ player, tier }) => `${player.id}:${tier}:${getPlayerPlayingClubName(player)}:${player.league || ''}`)
       .sort()
       .join('|');
   }, [eligibleMaleYouthPlayers]);
@@ -360,7 +361,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
               player: option.player,
               playerName: option.player.name,
               playerPhotoUrl: option.player.photoUrl,
-              playerClubName: option.player.clubName,
+              playerClubName: getPlayerPlayingClubName(option.player),
               extraPlayersCount: 0,
               rosterType: 'female',
               watchKey: option.key,
@@ -401,7 +402,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
           playerName: matchedPlayer?.name || firstParticipant.playerName,
           allPlayerNames: ym.players.map(p => p.playerName),
           playerPhotoUrl: matchedPlayer?.photoUrl || firstParticipant.photoUrl,
-          playerClubName: matchedPlayer?.clubName || firstParticipant.clubName,
+          playerClubName: (matchedPlayer && getPlayerPlayingClubName(matchedPlayer)) || firstParticipant.clubName,
           extraPlayersCount: Math.max(0, ym.players.length - 1),
           rosterType: 'male',
           youthTier: ym.tier,
@@ -462,7 +463,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
               playerId: item.player.id,
               rosterType: 'female',
               playerName: item.player.name,
-              clubName: item.player.clubName,
+              clubName: getPlayerPlayingClubName(item.player),
               league: item.player.league,
               youthCategory: item.player.youthCategory || 'Senior',
               nationality: item.player.nationality
@@ -552,7 +553,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
               id: player.id,
               name: player.name,
               photoUrl: player.photoUrl,
-              clubName: player.clubName,
+              clubName: getPlayerPlayingClubName(player),
               league: player.league,
               position: player.position,
               age: player.age,
@@ -648,6 +649,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
       if (!q) return true;
       return (
         item.player.name.toLowerCase().includes(q) ||
+        getPlayerPlayingClubName(item.player).toLowerCase().includes(q) ||
         item.player.clubName.toLowerCase().includes(q) ||
         (item.player.league || '').toLowerCase().includes(q)
       );
@@ -761,7 +763,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
               const fallbackUrl =
                 cached?.sourceUrl ||
                 cached?.lookupLinks?.[0]?.url ||
-                `https://www.fotmob.com/search?q=${encodeURIComponent(option.player.clubName)}`;
+                `https://www.fotmob.com/search?q=${encodeURIComponent(getPlayerPlayingClubName(option.player))}`;
 
               return (
                 <span
@@ -779,7 +781,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
                     href={fallbackUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    title={option.player.clubName}
+                    title={getPlayerPlayingClubName(option.player)}
                     className="text-slate-400 hover:text-emerald-500"
                   >
                     <ExternalLink className="w-2.5 h-2.5" />
@@ -1215,7 +1217,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
                               </>
                             )}
                             <span aria-hidden="true">·</span>
-                            <span className="truncate">{item.player.clubName}</span>
+                            <span className="truncate">{getPlayerPlayingClubName(item.player)}</span>
                           </div>
                         </div>
                       </div>

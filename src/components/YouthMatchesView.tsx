@@ -26,7 +26,8 @@ import {
   SupportedYouthMatchTier,
   YouthMatchTimelineItem,
   YouthMatchesApiResponse,
-  YouthPlayerCoverage
+  YouthPlayerCoverage,
+  getPlayerPlayingClubName
 } from '../types/player';
 import { getClubVisualTheme, getClubLogoUrl } from '../utils/clubShields';
 
@@ -262,7 +263,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
 
   const rosterFingerprint = useMemo(() => {
     return eligibleMaleYouthPlayers
-      .map(({ player, tier }) => `${player.id}:${tier}:${player.clubName}:${player.league || ''}`)
+      .map(({ player, tier }) => `${player.id}:${tier}:${getPlayerPlayingClubName(player)}:${player.league || ''}`)
       .sort()
       .join('|');
   }, [eligibleMaleYouthPlayers]);
@@ -319,7 +320,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
               id: player.id,
               name: player.name,
               photoUrl: player.photoUrl,
-              clubName: player.clubName,
+              clubName: getPlayerPlayingClubName(player),
               league: player.league,
               position: player.position,
               age: player.age,
@@ -369,8 +370,9 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
   const relevantClubOptions = useMemo(() => {
     const clubs = new Set<string>();
     for (const { player } of eligibleMaleYouthPlayers) {
-      if (player.clubName && player.clubName.trim() && !/free agent|ללא קבוצה/i.test(player.clubName)) {
-        clubs.add(player.clubName.trim());
+      const playingClub = getPlayerPlayingClubName(player);
+      if (playingClub && !/free agent|ללא קבוצה/i.test(playingClub)) {
+        clubs.add(playingClub);
       }
     }
     return Array.from(clubs).sort((a, b) => a.localeCompare(b));

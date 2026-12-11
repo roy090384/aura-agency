@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Player, TrackedPlayer, TrackerCategory, PlayerGender, Language, MinutesClausePct, LeaveCheckpoint } from '../types/player';
+import { Player, TrackedPlayer, TrackerCategory, PlayerGender, Language, MinutesClausePct, LeaveCheckpoint, getPlayerPlayingClubName } from '../types/player';
 import { TRANSLATIONS, TRACKER_CATEGORY_LABELS, getTrackerCategoryBadgeColor } from '../translations/translations';
 import { 
   getGameDurationMinutes, 
@@ -235,7 +235,7 @@ export const AddTrackedPlayerModal: React.FC<AddTrackedPlayerModalProps> = ({
                     setLinkedRosterType(match.rosterType);
                     setGender(match.rosterType === 'female' ? 'Female' : 'Male');
                     if (!name.trim()) setName(rp.name);
-                    setClubName(rp.clubName);
+                    setClubName(getPlayerPlayingClubName(rp));
                     setLeague(rp.league || '');
                     setAge(rp.age || age);
                     setPosition(rp.position || position);
@@ -257,7 +257,7 @@ export const AddTrackedPlayerModal: React.FC<AddTrackedPlayerModalProps> = ({
                   <optgroup label={language === 'he' ? '👩 סגל נשים ונערות (Female Roster)' : '👩 Female Roster'}>
                     {femalePlayers.map(rp => (
                       <option key={`female:${rp.id}`} value={`female:${rp.id}`}>
-                        {rp.name} · {rp.clubName} ({rp.youthCategory || 'Senior'})
+                        {rp.name} · {getPlayerPlayingClubName(rp)} ({rp.youthCategory || 'Senior'})
                       </option>
                     ))}
                   </optgroup>
@@ -266,7 +266,7 @@ export const AddTrackedPlayerModal: React.FC<AddTrackedPlayerModalProps> = ({
                   <optgroup label={language === 'he' ? '👦 סגל בנים ונוער (Male Roster)' : '👦 Male Roster'}>
                     {malePlayers.map(rp => (
                       <option key={`male:${rp.id}`} value={`male:${rp.id}`}>
-                        {rp.name} · {rp.clubName} ({rp.youthCategory || 'Senior'})
+                        {rp.name} · {getPlayerPlayingClubName(rp)} ({rp.youthCategory || 'Senior'})
                       </option>
                     ))}
                   </optgroup>

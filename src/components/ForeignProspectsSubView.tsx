@@ -6,6 +6,7 @@ import {
   Language
 } from '../types/player';
 import { POSITION_TRANSLATIONS, MALE_POSITION_TRANSLATIONS } from '../translations/translations';
+import { isEuCountry } from '../data/countries';
 import {
   TARGET_MARKET_OPTIONS,
   FOREIGN_STATUS_OPTIONS,
@@ -422,10 +423,15 @@ export const ForeignProspectsSubView: React.FC<ForeignProspectsSubViewProps> = (
                       </div>
                     </td>
                     <td className="py-3 px-4">
-                      <div className="font-medium text-slate-800 dark:text-slate-200">
-                        {p.nationalityPassport}
+                      <div className="font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5 flex-wrap">
+                        <span>{p.nationalityPassport}</span>
+                        {(isEuCountry(p.nationalityPassport) || p.passportCategory === 'EU Passport') && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                            {isHe ? 'דרכון אירופי (EU)' : 'EU Passport'}
+                          </span>
+                        )}
                       </div>
-                      {p.passportCategory && (
+                      {p.passportCategory && p.passportCategory !== 'EU Passport' && (
                         <div className="text-[11px] text-slate-500">{p.passportCategory}</div>
                       )}
                     </td>
@@ -559,12 +565,16 @@ export const ForeignProspectsSubView: React.FC<ForeignProspectsSubViewProps> = (
                       <span className="font-semibold text-slate-700 dark:text-slate-300">
                         {p.nationalityPassport}
                       </span>
-                      {p.passportCategory && (
+                      {(isEuCountry(p.nationalityPassport) || p.passportCategory === 'EU Passport') ? (
+                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                          {isHe ? 'דרכון אירופי (EU)' : 'EU Passport'}
+                        </span>
+                      ) : p.passportCategory ? (
                         <>
                           <span aria-hidden="true">·</span>
                           <span>{p.passportCategory}</span>
                         </>
-                      )}
+                      ) : null}
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-tabular">
                         {p.age} {isHe ? 'שנים' : 'yrs'}

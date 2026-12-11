@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Player, PlayerPosition, PlayerStatus, YouthCategory, AgentProfile, Language, Currency } from '../types/player';
+import { Player, PlayerPosition, PlayerStatus, YouthCategory, AgentProfile, Language, Currency, getPlayerParentClubName, getPlayerPlayingClubName } from '../types/player';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import { 
   getContractDaysRemaining, 
@@ -19,6 +19,7 @@ import {
 } from '../translations/translations';
 import { formatCurrencyAmount } from '../utils/currency';
 import { loadIfaClubs } from '../data/ifaClubs';
+import { isEuCountry } from '../data/countries';
 import {
   estimatePlayerTrainingCompensation,
   resolvePlayerMarketValuation,
@@ -118,6 +119,7 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
       const matchesSearch = !q || 
         player.name.toLowerCase().includes(q) ||
         player.clubName.toLowerCase().includes(q) ||
+        (player.loanClubName || '').toLowerCase().includes(q) ||
         player.nationality.toLowerCase().includes(q) ||
         player.position.toLowerCase().includes(q) ||
         (player.contactPhone || '').toLowerCase().includes(q) ||
@@ -187,7 +189,7 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
 
   // Export to CSV
   const handleExportCSV = () => {
-    const headers = ['ID', 'Name', 'Age Category', 'Age', 'Nationality', 'Club', 'League', 'Joined Current Club', 'Player Phone', 'Accompanying Parent', 'Assigned Agent', 'Position', 'Status', 'Contract Expiry', 'Days Remaining', 'Market Value', `Est. Training Compensation (${nextTransferWindowDate})`, 'Agency Fee %'];
+    const headers = ['ID', 'Name', 'Age Category', 'Age', 'Nationality', 'Active Club', 'On Loan', 'Parent Club', 'League', 'Joined Current Club', 'Player Phone', 'Accompanying Parent', 'Assigned Agent', 'Position', 'Status', 'Contract Expiry', 'Days Remaining', 'Market Value', `Est. Training Compensation (${nextTransferWindowDate})`, 'Agency Fee %'];
     const rows = filteredPlayers.map(p => {
       const valResolved = resolvePlayerMarketValuation(p, rosterType, nextTransferWindowDate, currency, clubs, femaleCpiPct);
       const compEst = valResolved.compEst;
@@ -200,7 +202,9 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
         p.youthCategory || 'Senior',
         p.age,
         `"${p.nationality}"`,
-        `"${p.clubName}"`,
+        `"${getPlayerPlayingClubName(p)}"`,
+        p.isOnLoan ? 'Yes' : 'No',
+        `"${getPlayerParentClubName(p)}"`,
         `"${p.league}"`,
         `"${formatJoinedClubDate(p.joinedCurrentClubDate) || '-'}"`,
         `"${p.contactPhone || ''}"`,
@@ -577,6 +581,11 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                               <span>{player.age} {language === 'he' ? 'שנים' : 'yrs'}</span>
                               <span>·</span>
                               <span>{player.nationality}</span>
+                              {isEuCountry(player.nationality, player.countryCode) && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                  {language === 'he' ? 'דרכון אירופי' : 'EU Passport'}
+                                </span>
+                              )}
                               {player.contactPhone && (
                                 <>
                                   <span>·</span>
@@ -615,9 +624,21 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
 
                       {/* Club & League */}
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900 dark:text-slate-200">
-                          {player.clubName}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-slate-900 dark:text-slate-200">
+                            {getPlayerPlayingClubName(player)}
+                          </span>
+                          {player.isOnLoan && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                              {t.onLoanBadge}
+                            </span>
+                          )}
                         </div>
+                        {player.isOnLoan && getPlayerParentClubName(player) && (
+                          <div className="text-[11px] text-sky-700 dark:text-sky-300 font-medium truncate max-w-[200px]">
+                            {language === 'he' ? 'מועדון אם:' : 'Parent:'} {getPlayerParentClubName(player)}
+                          </div>
+                        )}
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
                           {player.league}
                         </div>
@@ -774,6 +795,11 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                                   <span className="text-[10px] text-slate-400">
                                     {t.estimatedAsOf.replace('{date}', formatDatePretty(compEst.targetDate))}
                                   </span>
+                                  {player.isOnLoan && getPlayerParentClubName(player) && (
+                                    <span className="text-[10px] font-medium text-sky-700 dark:text-sky-300">
+                                      {language === 'he' ? 'לפי מועדון אם:' : 'Parent club:'} {getPlayerParentClubName(player)}
+                                    </span>
+                                  )}
                                 </div>
                               )}
                             </>
@@ -895,11 +921,28 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                       >
                         {player.name}
                       </h3>
-                      <div className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
-                        {player.clubName}
+                      <div className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5 flex items-center gap-1.5 flex-wrap">
+                        <span>{getPlayerPlayingClubName(player)}</span>
+                        {player.isOnLoan && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                            {t.onLoanBadge}
+                          </span>
+                        )}
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        {posTranslations[language][player.position] || player.position} · {player.age} {language === 'he' ? 'שנים' : 'yrs'} · {player.nationality}
+                      {player.isOnLoan && getPlayerParentClubName(player) && (
+                        <div className="text-[11px] text-sky-700 dark:text-sky-300 font-medium truncate">
+                          {language === 'he' ? 'מועדון אם:' : 'Parent:'} {getPlayerParentClubName(player)}
+                        </div>
+                      )}
+                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                        <span>
+                          {posTranslations[language][player.position] || player.position} · {player.age} {language === 'he' ? 'שנים' : 'yrs'} · {player.nationality}
+                        </span>
+                        {isEuCountry(player.nationality, player.countryCode) && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                            {language === 'he' ? 'דרכון אירופי' : 'EU Passport'}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1026,6 +1069,11 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                               {isMale ? t.cat1GrossLabel : t.women50ThresholdLabel}
                             </span>
                           </div>
+                          {player.isOnLoan && getPlayerParentClubName(player) && (
+                            <div className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 pt-0.5">
+                              {t.calculatedWithParentClubOnly}: {getPlayerParentClubName(player)}
+                            </div>
+                          )}
                           {compEst.status === 'calculated' && !compEst.isEligible && compEst.reason && (
                             <div className="text-[10px] text-amber-700 dark:text-amber-400 leading-snug pt-0.5">
                               {compEst.reason}

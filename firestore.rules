@@ -53,6 +53,8 @@ service cloud.firestore {
         && (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 64))
         && (!('parentName' in data) || (data.parentName is string && data.parentName.size() <= 128))
         && (!('assignedAgent' in data) || (data.assignedAgent is string && data.assignedAgent.size() <= 128))
+        && (!('isOnLoan' in data) || data.isOnLoan is bool)
+        && (!('loanClubName' in data) || (data.loanClubName is string && data.loanClubName.size() <= 128))
         && (!('trainingAgreement' in data) || (
           data.trainingAgreement is map
           && (!('releaseClubs' in data.trainingAgreement) || (data.trainingAgreement.releaseClubs is list && data.trainingAgreement.releaseClubs.size() <= 25))

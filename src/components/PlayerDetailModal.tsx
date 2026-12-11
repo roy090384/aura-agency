@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Player, AgentProfile, Language, Currency, TrackedPlayer, TrainingAgreementData } from '../types/player';
+import { Player, AgentProfile, Language, Currency, TrackedPlayer, TrainingAgreementData, getPlayerParentClubName, getPlayerPlayingClubName } from '../types/player';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import { TrainingAgreementPanel } from './TrainingAgreementPanel';
 import { 
@@ -138,7 +138,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
   const badge = getUrgencyBadgeConfig(urgency, days);
   const is1MonthAlert = urgency === 'CRITICAL_1_MONTH';
   const youthCat = player.youthCategory || 'Senior';
-  const country = findCountry(player.nationality);
+  const country = findCountry(player.nationality, player.countryCode);
   const bdayInfo = getPlayerBirthdayInfo(player);
 
   return (
@@ -190,7 +190,16 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
               </h1>
 
               <div className="text-sm text-slate-300 mt-1 flex flex-wrap items-center gap-2">
-                <strong className="text-white">{player.clubName}</strong>
+                <strong className="text-white">{getPlayerPlayingClubName(player)}</strong>
+                {player.isOnLoan && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40">
+                    <span>{t.onLoanBadge}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {isHe ? 'מועדון אם:' : 'Parent:'} {getPlayerParentClubName(player)}
+                    </span>
+                  </span>
+                )}
                 <span>·</span>
                 <span>{player.league}</span>
                 <span>·</span>
@@ -355,6 +364,11 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                           {t.estimatedAsOf.replace('{date}', formatDatePretty(compEst.targetDate))} ·{' '}
                           {rosterType === 'male' ? t.cat1GrossLabel : t.women50ThresholdLabel}
                         </span>
+                        {player.isOnLoan && getPlayerParentClubName(player) && (
+                          <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 block mt-0.5">
+                            {t.calculatedWithParentClubOnly}: {getPlayerParentClubName(player)}
+                          </span>
+                        )}
                         {compEst.status === 'calculated' && !compEst.isEligible && compEst.reason && (
                           <span className="text-[10px] text-rose-600 dark:text-rose-400 block mt-1 leading-snug">
                             {compEst.reason}
@@ -392,11 +406,15 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                 {/* Country Card */}
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 sm:col-span-3">
                   <span className="text-[11px] text-slate-500 block">Nationality & Country Code</span>
-                  <strong className="text-sm text-slate-900 dark:text-white flex items-center gap-1.5 mt-0.5">
-                    {country && <span className="text-base">{country.flag}</span>}
+                  <strong className="text-sm text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5 mt-0.5">
                     <span>{player.nationality}</span>
                     {player.countryCode && (
                       <span className="text-xs text-slate-400 font-mono">({player.countryCode})</span>
+                    )}
+                    {country?.isEu && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                        {isHe ? 'דרכון אירופי (EU)' : 'EU Passport'}
+                      </span>
                     )}
                   </strong>
                 </div>
@@ -405,12 +423,36 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 sm:col-span-3">
                   <span className="text-[11px] text-slate-500 flex items-center gap-1">
                     <Calendar className="w-3 h-3 text-emerald-600" />
-                    <span>{t.joinedCurrentClub}</span>
+                    <span>
+                      {t.joinedCurrentClub}
+                      {player.isOnLoan ? (isHe ? ' (מועדון אם)' : ' (Parent Club)') : ''}
+                    </span>
                   </span>
                   <strong className="text-sm text-slate-900 dark:text-white font-mono-tabular block mt-0.5">
                     {formatJoinedClubDate(player.joinedCurrentClubDate) || (language === 'he' ? 'לא הוגדר' : 'Not specified')}
                   </strong>
                 </div>
+
+                {player.isOnLoan && (
+                  <div className="p-3 rounded-lg bg-sky-50/70 dark:bg-sky-950/25 border border-sky-200/80 dark:border-sky-800/60 col-span-2 sm:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 block">
+                        {isHe ? 'מועדון האם (בעל הכרטיס · חישוב דמי השבחה)' : 'Parent Club (Rights Holder · Training Comp.)'}
+                      </span>
+                      <strong className="text-sm text-slate-900 dark:text-white">
+                        {getPlayerParentClubName(player) || '—'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 block">
+                        {isHe ? 'קבוצה נוכחית בהשאלה' : 'Currently On Loan With'}
+                      </span>
+                      <strong className="text-sm text-slate-900 dark:text-white">
+                        {player.loanClubName?.trim() || '—'}
+                      </strong>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Minor Female Player Transfer Eligibility & Timeline Card (<17) */}

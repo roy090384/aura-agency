@@ -10,7 +10,9 @@ import {
   SalaryPeriod,
   SeasonalSalaryEntry,
   TrackedPlayer,
-  TrainingAgreementData
+  TrainingAgreementData,
+  getPlayerParentClubName,
+  getPlayerPlayingClubName
 } from '../types/player';
 import {
   buildDefaultTrainingAgreement,
@@ -296,8 +298,8 @@ export const TrainingAgreementPanel: React.FC<TrainingAgreementPanelProps> = ({
               <Scale className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>
                 {isHe
-                  ? `מעמד חוזי מול המועדון (${player.clubName})`
-                  : `Club Contract Status (${player.clubName})`}
+                  ? `מעמד חוזי מול המועדון (${getPlayerPlayingClubName(player)}${player.isOnLoan && getPlayerParentClubName(player) ? ` · מושאל מ-${getPlayerParentClubName(player)}` : ''})`
+                  : `Club Contract Status (${getPlayerPlayingClubName(player)}${player.isOnLoan && getPlayerParentClubName(player) ? ` · On loan from ${getPlayerParentClubName(player)}` : ''})`}
               </span>
             </h4>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">

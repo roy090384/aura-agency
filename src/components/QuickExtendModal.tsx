@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Player } from '../types/player';
+import { Player, getPlayerPlayingClubName } from '../types/player';
 import { getContractDaysRemaining, formatDatePretty } from '../utils/contractAlerts';
 import { X, Calendar, Check, Clock, AlertTriangle, ShieldCheck } from 'lucide-react';
 
@@ -65,7 +65,7 @@ export const QuickExtendModal: React.FC<QuickExtendModalProps> = ({
                 Extend Agency Representation Agreement
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {player.name} · {player.clubName} ({player.position})
+                {player.name} · {getPlayerPlayingClubName(player)} ({player.position})
               </p>
             </div>
           </div>
