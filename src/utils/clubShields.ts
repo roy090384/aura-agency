@@ -5,8 +5,10 @@ export interface ClubVisualTheme {
   monogram: string;
 }
 
-export function build365ScoresClubLogoUrl(competitorId: number, imageVersion = 1): string {
-  return `https://imagecache.365scores.com/image/upload/f_png,w_96,h_96,c_limit,q_auto:eco,dpr_2/v${imageVersion}/Competitors/${competitorId}`;
+export function build365ScoresClubLogoUrl(competitorId: number, imageVersion = 1, size = 96): string {
+  const safeSize = Number.isFinite(size) && size > 0 ? Math.round(size) : 96;
+  const quality = safeSize >= 180 ? 'q_auto:good' : 'q_auto:eco';
+  return `https://imagecache.365scores.com/image/upload/f_png,w_${safeSize},h_${safeSize},c_limit,${quality},dpr_2/v${imageVersion}/Competitors/${competitorId}`;
 }
 
 /**
@@ -19,6 +21,16 @@ const CLUB_LOGO_RULES: Array<{
   competitorId: number;
   imageVersion: number;
 }> = [
+  // Israeli Women's Premier & National League specific crests (matched before generic men's rules)
+  { pattern: /אס["'״׳]?א|asa[\s-]*tel[\s-]*aviv/i, competitorId: 26400, imageVersion: 3 },
+  { pattern: /כישרונות\s*חדרה|kishronot\s*hadera/i, competitorId: 67613, imageVersion: 3 },
+  { pattern: /בנות\s*נתניה|bnot\s*netanya/i, competitorId: 67605, imageVersion: 3 },
+  { pattern: /מכבי\s*חולון|maccabi\s*holon/i, competitorId: 67611, imageVersion: 3 },
+  { pattern: /פנתרות\s*אשדוד|panterot\s*ashdod/i, competitorId: 89993, imageVersion: 2 },
+  { pattern: /מ\.?\s*ס\.?\s*קרי?ית[\s-]?גת|sc\s*kiryat\s*gat|kiryat\s*gat.*\(w\)/i, competitorId: 67612, imageVersion: 3 },
+  { pattern: /מ\.?\s*כ\.?\s*רמת[\s-]*השרון|fc\s*ramat\s*hasharon|ramat\s*hasharon.*\(w\)/i, competitorId: 67609, imageVersion: 3 },
+  { pattern: /קטמון|katamon/i, competitorId: 72175, imageVersion: 5 },
+
   // Specific multi-word / distinguisher clubs first
   { pattern: /עמישב|amishav/i, competitorId: 625, imageVersion: 2 },
   { pattern: /רובי שפירא|robi shapira/i, competitorId: 22140, imageVersion: 1 },
@@ -26,7 +38,7 @@ const CLUB_LOGO_RULES: Array<{
   { pattern: /גדנ["'״׳]?ע|גדנע|gadna/i, competitorId: 85840, imageVersion: 2 },
   { pattern: /שמשון\s*(?:פזטל\s*)?(?:ת["'״׳]?א|תל[\s-]?אביב)|shimshon tel aviv/i, competitorId: 22838, imageVersion: 1 },
   { pattern: /כפר[\s-]?שלם|kfar shalem/i, competitorId: 594, imageVersion: 2 },
-  { pattern: /בני[\s-]+יהודה|bnei yehuda/i, competitorId: 570, imageVersion: 4 },
+  { pattern: /(?:בני|בנות)[\s-]+יהודה|(?:bnei|bnot) yehuda/i, competitorId: 570, imageVersion: 4 },
   { pattern: /טוברוק|tubruk|tobruk/i, competitorId: 8185, imageVersion: 1 },
   { pattern: /הכח|hakoah/i, competitorId: 572, imageVersion: 1 },
   { pattern: /נורדיה|nordia/i, competitorId: 22410, imageVersion: 1 },
@@ -38,9 +50,9 @@ const CLUB_LOGO_RULES: Array<{
   { pattern: /הפועל\s*חיפה|הפ['"״׳]?\s*חיפה|hapoel haifa/i, competitorId: 575, imageVersion: 1 },
   { pattern: /בית["'״׳]?ר\s*חיפה|beitar haifa/i, competitorId: 607, imageVersion: 2 },
   { pattern: /בית["'״׳]?ר\s*(?:י["'״׳]?ם|ירושלים)|beitar jerusalem/i, competitorId: 559, imageVersion: 2 },
-  { pattern: /הפועל\s*(?:קטמון\s*)?(?:י["'״׳\-]?ם|ירושלים)|הפ['"״׳]?\s*(?:קטמון\s*)?(?:י["'״׳\-]?ם|ירושלים)|hapoel jerusalem|katamon/i, competitorId: 614, imageVersion: 9 },
-  { pattern: /מכבי\s*(?:פ["'״׳]?ת|פתח[\s-]?תקו?וה)|maccabi petah/i, competitorId: 564, imageVersion: 3 },
-  { pattern: /הפועל\s*(?:פ["'״׳]?ת|פתח[\s-]?תקו?וה)|הפ['"״׳]?\s*(?:פ["'״׳]?ת|פתח[\s-]?תקו?וה)|hapoel petah/i, competitorId: 571, imageVersion: 4 },
+  { pattern: /הפועל\s*(?:י["'״׳\-]?ם|ירושלים)|הפ['"״׳]?\s*(?:י["'״׳\-]?ם|ירושלים)|hapoel jerusalem/i, competitorId: 614, imageVersion: 9 },
+  { pattern: /מכבי\s*(?:פ["'״׳]?ת|פתח[\s-]?תקו?וה)|maccabi petah|maccabi petach/i, competitorId: 564, imageVersion: 3 },
+  { pattern: /הפועל\s*(?:פ["'״׳]?ת|פתח[\s-]?תקו?וה)|הפ['"״׳]?\s*(?:פ["'״׳]?ת|פתח[\s-]?תקו?וה)|hapoel petah|hapoel petach/i, competitorId: 571, imageVersion: 4 },
   { pattern: /הפועל\s*(?:ב["'״׳]?ש|באר[\s-]?שבע)|הפ['"״׳]?\s*(?:ב["'״׳]?ש|באר[\s-]?שבע)|hapoel be.?er sheva/i, competitorId: 579, imageVersion: 3 },
   { pattern: /מכבי\s*(?:ב["'״׳]?ש|באר[\s-]?שבע)|maccabi be.?er sheva/i, competitorId: 8819, imageVersion: 2 },
   { pattern: /מכבי\s*נתניה|netanya/i, competitorId: 560, imageVersion: 7 },
@@ -87,12 +99,12 @@ const CLUB_LOGO_RULES: Array<{
   { pattern: /אילת|eilat/i, competitorId: 7757, imageVersion: 3 },
 ];
 
-export function getClubLogoUrl(teamName: string): string | undefined {
+export function getClubLogoUrl(teamName: string, size = 96): string | undefined {
   const clean = (teamName || '').trim();
   if (!clean) return undefined;
   for (const rule of CLUB_LOGO_RULES) {
     if (rule.pattern.test(clean)) {
-      return build365ScoresClubLogoUrl(rule.competitorId, rule.imageVersion);
+      return build365ScoresClubLogoUrl(rule.competitorId, rule.imageVersion, size);
     }
   }
   return undefined;

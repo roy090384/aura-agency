@@ -17,7 +17,7 @@ import {
   MalePlayerRegulationData,
   MaleTransferTrigger
 } from '../types/player';
-import { TRANSLATIONS, POSITION_TRANSLATIONS, getYouthBadgeColor } from '../translations/translations';
+import { TRANSLATIONS, POSITION_TRANSLATIONS, STATUS_TRANSLATIONS, MALE_STATUS_TRANSLATIONS, getYouthBadgeColor } from '../translations/translations';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import { X, User, Calendar, Shield, DollarSign, Video, Mail, Phone, Check, Tag, Cake, UserCheck, Users, Calculator, ChevronDown, ChevronUp, Plus, Trash2, AlertTriangle, GraduationCap, Award, Sparkles } from 'lucide-react';
 import { NationalitySelect } from './NationalitySelect';
@@ -80,7 +80,9 @@ const STATUSES: PlayerStatus[] = [
   'Free Agent',
   'Pending Renewal',
   'Negotiating',
-  'Transferred'
+  'Transferred',
+  'Retired',
+  'Left Agency'
 ];
 
 const FEMALE_YOUTH_OPTIONS: YouthCategory[] = ['Senior', 'U19', 'U17', 'U15'];
@@ -876,10 +878,29 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                   }}
                   className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium"
                 >
-                  {STATUSES.map(st => (
-                    <option key={st} value={st}>{st}</option>
-                  ))}
+                  {STATUSES.map(st => {
+                    const statusLabelMap = isMale ? MALE_STATUS_TRANSLATIONS[language] : STATUS_TRANSLATIONS[language];
+                    return (
+                      <option key={st} value={st}>
+                        {statusLabelMap[st] || st}
+                      </option>
+                    );
+                  })}
                 </select>
+                {status === 'Injured' && (
+                  <p className="mt-1 text-[10px] font-medium text-rose-600 dark:text-rose-400">
+                    {language === 'he'
+                      ? 'השחקן/ית לא יוצג/תוצג במרכז המשחקים בזמן פציעה'
+                      : 'Hidden from Match Center while marked as injured'}
+                  </p>
+                )}
+                {(status === 'Retired' || status === 'Left Agency') && (
+                  <p className="mt-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                    {language === 'he'
+                      ? 'אינו נספר/ת בסגל הפעיל בדשבורד'
+                      : 'Excluded from active roster count on Dashboard'}
+                  </p>
+                )}
               </div>
 
               <div>

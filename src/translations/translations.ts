@@ -202,6 +202,8 @@ export const TRANSLATIONS = {
     pendingRenewal: 'Pending Renewal',
     negotiating: 'Negotiating',
     transferred: 'Transferred',
+    retired: 'Retired',
+    leftAgency: 'Left Agency',
     exclusive: 'Exclusive Mandate',
     local: 'Local',
     international: 'International',
@@ -476,6 +478,8 @@ export const TRANSLATIONS = {
     pendingRenewal: 'בהמתנה לחידוש',
     negotiating: 'במשא ומתן',
     transferred: 'הועברה',
+    retired: 'פרשה',
+    leftAgency: 'עזבה את הסוכנות',
     exclusive: 'ייצוג בלעדי',
     local: 'מקומי',
     international: 'בינלאומי',
@@ -577,7 +581,9 @@ export const STATUS_TRANSLATIONS: Record<Language, Record<string, string>> = {
     'Free Agent': 'שחקנית חופשית',
     'Pending Renewal': 'בהמתנה לחידוש',
     'Negotiating': 'במשא ומתן',
-    'Transferred': 'הועברה'
+    'Transferred': 'הועברה',
+    'Retired': 'פרשה',
+    'Left Agency': 'עזבה את הסוכנות'
   }
 };
 
@@ -608,7 +614,9 @@ export const MALE_STATUS_TRANSLATIONS: Record<Language, Record<string, string>> 
     'Free Agent': 'שחקן חופשי',
     'Pending Renewal': 'בהמתנה לחידוש',
     'Negotiating': 'במשא ומתן',
-    'Transferred': 'הועבר'
+    'Transferred': 'הועבר',
+    'Retired': 'פרש',
+    'Left Agency': 'עזב את הסוכנות'
   }
 };
 

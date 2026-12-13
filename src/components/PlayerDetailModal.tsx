@@ -12,6 +12,8 @@ import {
 import { 
   TRANSLATIONS, 
   POSITION_TRANSLATIONS, 
+  STATUS_TRANSLATIONS,
+  MALE_STATUS_TRANSLATIONS,
   getYouthBadgeColor 
 } from '../translations/translations';
 import { formatCurrencyAmount } from '../utils/currency';
@@ -48,6 +50,7 @@ import {
 } from 'lucide-react';
 import { findCountry } from '../data/countries';
 import { getPlayerBirthdayInfo } from '../utils/birthdayAlerts';
+import { ClubNameWatermark } from './ClubNameWatermark';
 
 interface PlayerDetailModalProps {
   isOpen: boolean;
@@ -146,69 +149,86 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
       <div className="relative w-full max-w-3xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 my-8 overflow-hidden">
         
         {/* Top Banner with Image and Quick Identity */}
-        <div className="relative bg-slate-900 text-white p-6 sm:p-8">
+        <div className="relative overflow-hidden bg-slate-900 text-white p-6 sm:p-8">
           <button
             onClick={onClose}
             aria-label="Close dialog"
-            className="absolute right-4 top-4 rtl:right-auto rtl:left-4 p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
+            className="absolute right-4 top-4 rtl:right-auto rtl:left-4 z-20 p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
           >
             <X className="w-5 h-5" />
           </button>
 
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
+          <div className="relative flex flex-col sm:flex-row items-start sm:items-center gap-5">
             {player.photoUrl ? (
               <img 
                 src={player.photoUrl} 
                 alt={player.name}
                 referrerPolicy="no-referrer"
-                className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-gold-400/60 shadow-lg shrink-0" 
+                className="relative z-10 w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-gold-400/60 shadow-lg shrink-0" 
               />
             ) : (
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gold-700 text-white font-extrabold flex items-center justify-center text-2xl border-2 border-gold-400/60 shrink-0">
+              <div className="relative z-10 w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gold-700 text-white font-extrabold flex items-center justify-center text-2xl border-2 border-gold-400/60 shrink-0">
                 {player.name.slice(0, 2).toUpperCase()}
               </div>
             )}
 
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  {player.status}
-                </span>
-
-                {/* Youth Category Badge */}
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${getYouthBadgeColor(youthCat)}`}>
-                  {youthCat}
-                </span>
-
-                <span className="text-xs text-slate-400">
-                  {POSITION_TRANSLATIONS[language][player.position] || player.position} {player.jerseyNumber > 0 && `· #${player.jerseyNumber}`}
-                </span>
+            <div className="min-w-0 flex-1 relative py-1">
+              <div className="pointer-events-none select-none absolute -inset-y-8 -inset-x-4">
+                <ClubNameWatermark
+                  clubName={getPlayerPlayingClubName(player)}
+                  variant="banner"
+                />
               </div>
 
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                {player.name}
-              </h1>
-
-              <div className="text-sm text-slate-300 mt-1 flex flex-wrap items-center gap-2">
-                <strong className="text-white">{getPlayerPlayingClubName(player)}</strong>
-                {player.isOnLoan && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40">
-                    <span>{t.onLoanBadge}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {isHe ? 'מועדון אם:' : 'Parent:'} {getPlayerParentClubName(player)}
-                    </span>
+              <div className="relative z-10">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${
+                    player.status === 'Injured'
+                      ? 'bg-rose-500/20 text-rose-200 border-rose-500/40'
+                      : player.status === 'Retired' || player.status === 'Left Agency'
+                      ? 'bg-slate-700/70 text-slate-300 border-slate-600/60'
+                      : player.status === 'On Loan'
+                      ? 'bg-sky-500/20 text-sky-200 border-sky-500/40'
+                      : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                  }`}>
+                    {(rosterType === 'male' ? MALE_STATUS_TRANSLATIONS[language] : STATUS_TRANSLATIONS[language])[player.status] || player.status}
                   </span>
-                )}
-                <span>·</span>
-                <span>{player.league}</span>
-                <span>·</span>
-                <span>{player.age} yrs ({player.nationality})</span>
+
+                  {/* Youth Category Badge */}
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${getYouthBadgeColor(youthCat)}`}>
+                    {youthCat}
+                  </span>
+
+                  <span className="text-xs text-slate-400">
+                    {POSITION_TRANSLATIONS[language][player.position] || player.position} {player.jerseyNumber > 0 && `· #${player.jerseyNumber}`}
+                  </span>
+                </div>
+
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight drop-shadow-[0_2px_10px_rgba(15,23,42,0.92)]">
+                  {player.name}
+                </h1>
+
+                <div className="text-sm text-slate-300 mt-1 flex flex-wrap items-center gap-2 drop-shadow-[0_1px_6px_rgba(15,23,42,0.85)]">
+                  <strong className="text-white">{getPlayerPlayingClubName(player)}</strong>
+                  {player.isOnLoan && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40">
+                      <span>{t.onLoanBadge}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {isHe ? 'מועדון אם:' : 'Parent:'} {getPlayerParentClubName(player)}
+                      </span>
+                    </span>
+                  )}
+                  <span>·</span>
+                  <span>{player.league}</span>
+                  <span>·</span>
+                  <span>{player.age} yrs ({player.nationality})</span>
+                </div>
               </div>
             </div>
 
             {/* Contract countdown card */}
-            <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 text-right rtl:text-left shrink-0">
+            <div className="relative z-10 bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 text-right rtl:text-left shrink-0">
               <span className="text-[11px] text-slate-400 block">Agency Mandate Expiry:</span>
               <span className={`text-base font-bold font-mono-tabular block mt-0.5 ${
                 is1MonthAlert ? 'text-amber-400' : 'text-emerald-400'

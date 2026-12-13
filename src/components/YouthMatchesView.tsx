@@ -27,7 +27,8 @@ import {
   YouthMatchTimelineItem,
   YouthMatchesApiResponse,
   YouthPlayerCoverage,
-  getPlayerPlayingClubName
+  getPlayerPlayingClubName,
+  isPlayerEligibleForMatchCenter
 } from '../types/player';
 import { getClubVisualTheme, getClubLogoUrl } from '../utils/clubShields';
 
@@ -243,9 +244,10 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
   const [showCoverageDetails, setShowCoverageDetails] = useState<boolean>(false);
   const [copiedBrief, setCopiedBrief] = useState<boolean>(false);
 
-  // Filter male roster strictly to U14, U15, U16, U17, U19 players
+  // Filter male roster strictly to active, non-injured U14, U15, U16, U17, U19 players
   const eligibleMaleYouthPlayers = useMemo(() => {
     return malePlayers
+      .filter((p) => isPlayerEligibleForMatchCenter(p))
       .map((p) => {
         const tier = resolvePlayerTier(p);
         return tier ? { player: p, tier } : null;
@@ -408,7 +410,23 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
     return days;
   }, [locale, isHe]);
 
-  const allMatches = data?.matches || [];
+  const allMatches = useMemo(() => {
+    const raw = data?.matches || [];
+    return raw
+      .map((m) => {
+        const activePlayers = m.players.filter((part) => {
+          const player = playerById.get(part.playerId);
+          return player ? isPlayerEligibleForMatchCenter(player) : false;
+        });
+        if (activePlayers.length === 0) return null;
+        return {
+          ...m,
+          players: activePlayers,
+          agencySides: Array.from(new Set(activePlayers.map((p) => p.side))),
+        };
+      })
+      .filter((m): m is YouthMatchTimelineItem => Boolean(m));
+  }, [data, playerById]);
 
   // Apply Tier + Club + Search filters BEFORE Day strip & Clash analysis
   const matchesAfterAttributeFilters = useMemo(() => {

@@ -6,6 +6,7 @@ import { lookupNextMatch, isGeminiQuotaLimited } from './lib/nextMatchLookup.ts'
 import type { NextMatchRequestItem } from './lib/nextMatchLookup.ts';
 import { fetchYouthMatchesFromJuniorLeague } from './lib/juniorLeagueMatches.ts';
 import type { YouthMatchRequestPlayer } from './lib/juniorLeagueMatches.ts';
+import { resolveClubLogoForName } from './lib/clubLogoLookup.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,6 +19,22 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, geminiSearchEnabled: Boolean(process.env.GEMINI_API_KEY) });
+  });
+
+  app.get('/api/club-logo', async (req, res) => {
+    try {
+      const name = typeof req.query?.name === 'string' ? req.query.name.slice(0, 128) : '';
+      if (!name.trim()) {
+        res.status(200).json({ logoUrl: null });
+        return;
+      }
+      const logoUrl = await resolveClubLogoForName(name);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.status(200).json({ logoUrl });
+    } catch (err) {
+      console.error('Error in GET /api/club-logo:', err);
+      res.status(200).json({ logoUrl: null });
+    }
   });
 
   app.post('/api/next-match', async (req, res) => {

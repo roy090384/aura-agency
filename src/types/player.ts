@@ -17,7 +17,22 @@ export type PlayerStatus =
   | 'Free Agent'
   | 'Pending Renewal'
   | 'Negotiating'
-  | 'Transferred';
+  | 'Transferred'
+  | 'Retired'
+  | 'Left Agency';
+
+export const INACTIVE_AGENCY_STATUSES: ReadonlySet<PlayerStatus> = new Set([
+  'Retired',
+  'Left Agency',
+]);
+
+export function isPlayerActiveInAgency(player: Pick<Player, 'status'>): boolean {
+  return !INACTIVE_AGENCY_STATUSES.has(player.status);
+}
+
+export function isPlayerEligibleForMatchCenter(player: Pick<Player, 'status'>): boolean {
+  return player.status !== 'Injured' && isPlayerActiveInAgency(player);
+}
 
 export type ContractUrgency = 'EXPIRED' | 'CRITICAL_1_MONTH' | 'APPROACHING_3_MONTHS' | 'HEALTHY';
 

@@ -9,7 +9,8 @@ import {
   Currency,
   NavigationTab,
   WorkspacePermissions,
-  getPlayerPlayingClubName
+  getPlayerPlayingClubName,
+  isPlayerActiveInAgency
 } from '../types/player';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import {
@@ -138,10 +139,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return allScopedPlayers;
   }, [scope, players, malePlayers, allScopedPlayers]);
 
-  // Division & Active Counts
-  const activeCount = visiblePlayers.filter(x => x.player.status === 'Active').length;
-  const femaleActiveCount = players.filter(p => p.status === 'Active').length;
-  const maleActiveCount = malePlayers.filter(p => p.status === 'Active').length;
+  // Division & Active Counts (all players active unless Retired or Left Agency)
+  const activeCount = visiblePlayers.filter(x => isPlayerActiveInAgency(x.player)).length;
+  const femaleActiveCount = players.filter(p => isPlayerActiveInAgency(p)).length;
+  const maleActiveCount = malePlayers.filter(p => isPlayerActiveInAgency(p)).length;
   const youthCount = visiblePlayers.filter(
     x => x.player.youthCategory && x.player.youthCategory !== 'Senior'
   ).length;

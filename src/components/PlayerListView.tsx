@@ -29,6 +29,7 @@ import {
   getSavedFemaleCpiPct
 } from '../utils/trainingCompensation';
 import { FemaleMinorEligibilityCard } from './FemaleMinorEligibilityCard';
+import { ClubNameWatermark } from './ClubNameWatermark';
 import { 
   Search, 
   Filter, 
@@ -410,6 +411,9 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
               <option value="Pending Renewal">{statusTranslations[language]['Pending Renewal'] || t.pendingRenewal}</option>
               <option value="Negotiating">{statusTranslations[language]['Negotiating'] || t.negotiating}</option>
               <option value="Free Agent">{statusTranslations[language]['Free Agent'] || t.freeAgent}</option>
+              <option value="Transferred">{statusTranslations[language]['Transferred'] || t.transferred}</option>
+              <option value="Retired">{statusTranslations[language]['Retired'] || t.retired}</option>
+              <option value="Left Agency">{statusTranslations[language]['Left Agency'] || t.leftAgency}</option>
             </select>
           </div>
 
@@ -757,8 +761,12 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                             ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300' 
                             : player.status === 'Injured'
                             ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
+                            : player.status === 'On Loan'
+                            ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300'
                             : player.status === 'Pending Renewal' || player.status === 'Negotiating'
                             ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 font-semibold'
+                            : player.status === 'Retired' || player.status === 'Left Agency'
+                            ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                         }`}>
                           {statusTranslations[language][player.status] || player.status}
@@ -882,7 +890,15 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-1.5">
                       <span className={`text-xs px-2 py-0.5 rounded font-medium ${
-                        player.status === 'Active' ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        player.status === 'Active'
+                          ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                          : player.status === 'Injured'
+                          ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                          : player.status === 'On Loan'
+                          ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300'
+                          : player.status === 'Retired' || player.status === 'Left Agency'
+                          ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                       }`}>
                         {statusTranslations[language][player.status] || player.status}
                       </span>
@@ -914,35 +930,41 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                       </div>
                     )}
 
-                    <div className="min-w-0">
-                      <h3 
-                        onClick={() => onSelectPlayer(player)}
-                        className="font-bold text-base text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer truncate"
-                      >
-                        {player.name}
-                      </h3>
-                      <div className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5 flex items-center gap-1.5 flex-wrap">
-                        <span>{getPlayerPlayingClubName(player)}</span>
-                        {player.isOnLoan && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                            {t.onLoanBadge}
-                          </span>
-                        )}
-                      </div>
-                      {player.isOnLoan && getPlayerParentClubName(player) && (
-                        <div className="text-[11px] text-sky-700 dark:text-sky-300 font-medium truncate">
-                          {language === 'he' ? 'מועדון אם:' : 'Parent:'} {getPlayerParentClubName(player)}
+                    <div className="min-w-0 flex-1 relative overflow-hidden rounded-lg py-0.5">
+                      <ClubNameWatermark
+                        clubName={getPlayerPlayingClubName(player)}
+                        variant="card"
+                      />
+                      <div className="relative z-10">
+                        <h3 
+                          onClick={() => onSelectPlayer(player)}
+                          className="font-bold text-base text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer truncate"
+                        >
+                          {player.name}
+                        </h3>
+                        <div className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span>{getPlayerPlayingClubName(player)}</span>
+                          {player.isOnLoan && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                              {t.onLoanBadge}
+                            </span>
+                          )}
                         </div>
-                      )}
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
-                        <span>
-                          {posTranslations[language][player.position] || player.position} · {player.age} {language === 'he' ? 'שנים' : 'yrs'} · {player.nationality}
-                        </span>
-                        {isEuCountry(player.nationality, player.countryCode) && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                            {language === 'he' ? 'דרכון אירופי' : 'EU Passport'}
-                          </span>
+                        {player.isOnLoan && getPlayerParentClubName(player) && (
+                          <div className="text-[11px] text-sky-700 dark:text-sky-300 font-medium truncate">
+                            {language === 'he' ? 'מועדון אם:' : 'Parent:'} {getPlayerParentClubName(player)}
+                          </div>
                         )}
+                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span>
+                            {posTranslations[language][player.position] || player.position} · {player.age} {language === 'he' ? 'שנים' : 'yrs'} · {player.nationality}
+                          </span>
+                          {isEuCountry(player.nationality, player.countryCode) && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                              {language === 'he' ? 'דרכון אירופי' : 'EU Passport'}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>

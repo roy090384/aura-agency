@@ -7,7 +7,8 @@ import {
   SupportedYouthMatchTier,
   YouthMatchTimelineItem,
   YouthMatchesApiResponse,
-  getPlayerPlayingClubName
+  getPlayerPlayingClubName,
+  isPlayerEligibleForMatchCenter
 } from '../types/player';
 import {
   CalendarClock,
@@ -288,9 +289,15 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
       .filter((x): x is FemaleRosterOption => Boolean(x));
   }, [watchedKeys, femaleRosterLookup]);
 
-  // Male Youth Roster players eligible for JuniorLeague fixtures (U14-U19)
+  // Female watched players currently eligible to appear in Match Center (excludes Injured, Retired, Left Agency)
+  const eligibleWatchedFemaleItems = useMemo(() => {
+    return selectedFemaleItems.filter(item => isPlayerEligibleForMatchCenter(item.player));
+  }, [selectedFemaleItems]);
+
+  // Male Youth Roster players eligible for JuniorLeague fixtures (U14-U19; excludes Injured, Retired, Left Agency)
   const eligibleMaleYouthPlayers = useMemo(() => {
     return malePlayers
+      .filter(p => isPlayerEligibleForMatchCenter(p))
       .map(p => {
         const tier = resolveYouthTier(p);
         return tier ? { player: p, tier } : null;
@@ -326,7 +333,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
 
     // 1) Women's Football (from Sofascore / 365Scores / FotMob / web sports sites)
     if (scope !== 'male') {
-      for (const option of selectedFemaleItems) {
+      for (const option of eligibleWatchedFemaleItems) {
         const match = matchMap[option.key];
         let addedForOption = 0;
 
@@ -386,7 +393,11 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
         const ts = Date.parse(ym.dateTime);
         if (Number.isNaN(ts) || ts < minCutoff || ts > maxCutoff) continue;
 
-        const firstParticipant = ym.players[0];
+        const healthyParticipants = ym.players.filter(part => {
+          const matched = malePlayerById.get(part.playerId);
+          return matched ? isPlayerEligibleForMatchCenter(matched) : false;
+        });
+        const firstParticipant = healthyParticipants[0];
         if (!firstParticipant) continue;
         const matchedPlayer = malePlayerById.get(firstParticipant.playerId);
 
@@ -400,10 +411,10 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
           kind: 'youth',
           player: matchedPlayer,
           playerName: matchedPlayer?.name || firstParticipant.playerName,
-          allPlayerNames: ym.players.map(p => p.playerName),
+          allPlayerNames: healthyParticipants.map(p => p.playerName),
           playerPhotoUrl: matchedPlayer?.photoUrl || firstParticipant.photoUrl,
           playerClubName: (matchedPlayer && getPlayerPlayingClubName(matchedPlayer)) || firstParticipant.clubName,
-          extraPlayersCount: Math.max(0, ym.players.length - 1),
+          extraPlayersCount: Math.max(0, healthyParticipants.length - 1),
           rosterType: 'male',
           youthTier: ym.tier,
           isCup: ym.competitionType === 'cup',
@@ -434,7 +445,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
       youthNodesCount: yCount,
       femaleIdleItems: idleFemale
     };
-  }, [scope, selectedFemaleItems, matchMap, youthMatches, malePlayerById, isHe]);
+  }, [scope, eligibleWatchedFemaleItems, matchMap, youthMatches, malePlayerById, isHe]);
 
   const timelineNodes = useMemo(() => {
     if (feedFilter === 'all') return allNodes;
@@ -593,7 +604,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
   // Auto-fetch missing or stale Women's fixtures (Sofascore / 365Scores / FotMob / sports sites)
   useEffect(() => {
     const now = Date.now();
-    const needsFetch = selectedFemaleItems.filter(item => {
+    const needsFetch = eligibleWatchedFemaleItems.filter(item => {
       const cached = matchMap[item.key];
       if (!cached) {
         if (initialFetchDoneRef.current.has(item.key)) return false;
@@ -617,7 +628,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
     if (needsFetch.length > 0) {
       fetchFemaleMatches(needsFetch, false);
     }
-  }, [selectedFemaleItems, matchMap, fetchFemaleMatches]);
+  }, [eligibleWatchedFemaleItems, matchMap, fetchFemaleMatches]);
 
   // Auto-fetch Youth Matches (JuniorLeague U14-U19)
   useEffect(() => {
@@ -635,8 +646,8 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
   };
 
   const handleRefreshAll = () => {
-    if (scope !== 'male' && selectedFemaleItems.length > 0) {
-      fetchFemaleMatches(selectedFemaleItems, true);
+    if (scope !== 'male' && eligibleWatchedFemaleItems.length > 0) {
+      fetchFemaleMatches(eligibleWatchedFemaleItems, true);
     }
     if (scope !== 'female' && eligibleMaleYouthPlayers.length > 0) {
       fetchYouthMatches(true);
@@ -658,9 +669,10 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
 
   const femaleSelectedCount = selectedFemaleItems.length;
   const canRefresh =
-    (scope !== 'male' && femaleSelectedCount > 0) ||
+    (scope !== 'male' && eligibleWatchedFemaleItems.length > 0) ||
     (scope !== 'female' && eligibleMaleYouthPlayers.length > 0);
-  const showSegmentedTabs = scope === 'all' && (femaleSelectedCount > 0 || eligibleMaleYouthPlayers.length > 0);
+  const showSegmentedTabs =
+    scope === 'all' && (eligibleWatchedFemaleItems.length > 0 || eligibleMaleYouthPlayers.length > 0);
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col justify-between w-full h-full">
@@ -1203,8 +1215,20 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
                           </div>
                         )}
                         <div className="min-w-0">
-                          <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                            {item.player.name}
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                              {item.player.name}
+                            </span>
+                            {item.player.status === 'Injured' && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shrink-0">
+                                {isHe ? 'פצועה · מוסתרת' : 'Injured · Hidden'}
+                              </span>
+                            )}
+                            {(item.player.status === 'Retired' || item.player.status === 'Left Agency') && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">
+                                {item.player.status}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
                             <span className="font-bold text-rose-600 dark:text-rose-400">
