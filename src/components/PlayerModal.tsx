@@ -19,7 +19,7 @@ import {
 } from '../types/player';
 import { TRANSLATIONS, POSITION_TRANSLATIONS, STATUS_TRANSLATIONS, MALE_STATUS_TRANSLATIONS, getYouthBadgeColor } from '../translations/translations';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
-import { X, User, Calendar, Shield, DollarSign, Video, Mail, Phone, Check, Tag, Cake, UserCheck, Users, Calculator, ChevronDown, ChevronUp, Plus, Trash2, AlertTriangle, GraduationCap, Award, Sparkles } from 'lucide-react';
+import { X, User, Calendar, Shield, DollarSign, Video, Mail, Phone, Check, Tag, Cake, UserCheck, Users, Calculator, ChevronDown, ChevronUp, Plus, Trash2, AlertTriangle, GraduationCap, Award, Sparkles, Globe } from 'lucide-react';
 import { NationalitySelect } from './NationalitySelect';
 import { WomenClubSelect } from './WomenClubSelect';
 import { MaleClubSelect } from './MaleClubSelect';
@@ -142,6 +142,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
   const [contactPhone, setContactPhone] = useState('');
   const [parentName, setParentName] = useState('');
   const [assignedAgent, setAssignedAgent] = useState(agents[0]?.name || 'Roy Shpitalnik');
+  const [socialMediaUrl, setSocialMediaUrl] = useState('');
   const [videoHighlightsUrl, setVideoHighlightsUrl] = useState('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
   const [notes, setNotes] = useState('');
   const [showFemaleRegPanel, setShowFemaleRegPanel] = useState(false);
@@ -179,6 +180,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       setContactPhone(playerToEdit.contactPhone || '');
       setParentName(playerToEdit.parentName || '');
       setAssignedAgent(playerToEdit.assignedAgent || '');
+      setSocialMediaUrl(playerToEdit.socialMediaUrl || '');
       setVideoHighlightsUrl(playerToEdit.videoHighlightsUrl || '');
       setNotes(playerToEdit.notes || '');
       setFemaleRegData(playerToEdit.femaleRegData || {});
@@ -215,6 +217,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       setContactPhone('');
       setParentName('');
       setAssignedAgent(agents[0]?.name || 'Roy Shpitalnik');
+      setSocialMediaUrl('');
       setVideoHighlightsUrl('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
       setNotes('');
       setFemaleRegData({});
@@ -253,6 +256,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       contactPhone,
       parentName,
       assignedAgent,
+      socialMediaUrl,
       videoHighlightsUrl,
       notes,
       femaleRegData: !isMale ? femaleRegData : undefined,
@@ -287,6 +291,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       contactPhone,
       parentName,
       assignedAgent,
+      socialMediaUrl,
       videoHighlightsUrl,
       notes,
       isMale,
@@ -365,6 +370,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       contactPhone: contactPhone.trim(),
       parentName: parentName.trim(),
       assignedAgent: assignedAgent.trim(),
+      socialMediaUrl: socialMediaUrl.trim(),
       videoHighlightsUrl: videoHighlightsUrl.trim(),
       notes: notes.trim(),
       secondaryPosition: playerToEdit?.secondaryPosition,
@@ -757,13 +763,13 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                   <UserCheck className="w-3.5 h-3.5" />
                   <span>
                     {language === 'he'
-                      ? 'פרטי קשר, הורה מלווה וסוכן מטפל'
-                      : 'Player Contact, Parent & Assigned Agent'}
+                      ? 'פרטי קשר, הורה מלווה, סוכן ורשת חברתית'
+                      : 'Player Contact, Parent, Agent & Social Media'}
                   </span>
                 </h4>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
                     <Phone className="w-3.5 h-3.5 text-emerald-600" />
@@ -812,13 +818,28 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                   </select>
                   {(() => {
                     const selectedAgentObj = findAgentProfile(agents, assignedAgent);
-                    if (!selectedAgentObj || (!selectedAgentObj.phone && !selectedAgentObj.email)) return null;
+                    if (!selectedAgentObj || !selectedAgentObj.phone) return null;
                     return (
                       <div className="text-[10px] text-emerald-700 dark:text-emerald-400 mt-1 truncate font-mono-tabular">
-                        {[selectedAgentObj.phone, selectedAgentObj.email].filter(Boolean).join(' · ')}
+                        {selectedAgentObj.phone}
                       </div>
                     );
                   })()}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
+                    <Globe className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>{t.socialMediaProfile}</span>
+                  </label>
+                  <input
+                    type="url"
+                    dir="ltr"
+                    placeholder="https://instagram.com/username"
+                    value={socialMediaUrl}
+                    onChange={e => setSocialMediaUrl(e.target.value)}
+                    className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                  />
                 </div>
               </div>
             </div>

@@ -287,6 +287,7 @@ export interface Player {
   contactPhone?: string;
   parentName?: string;
   assignedAgent?: string;
+  socialMediaUrl?: string;
   notes?: string;
   videoHighlightsUrl?: string;
   goals?: number;

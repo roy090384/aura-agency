@@ -81,21 +81,13 @@ async function fetchClubLogoFromApi(clubName: string): Promise<string | null> {
   return promise;
 }
 
-interface ClubNameWatermarkProps {
-  clubName: string;
-  variant?: 'banner' | 'card';
-}
-
-export const ClubNameWatermark: React.FC<ClubNameWatermarkProps> = ({
-  clubName,
-  variant = 'banner',
-}) => {
+function useResolvedClubLogo(clubName: string, size = 256) {
   const cleanClub = (clubName || '').trim();
   const isFreeAgent = !cleanClub || NON_CLUB_REGEX.test(cleanClub);
 
   const curatedUrl = useMemo(
-    () => (isFreeAgent ? undefined : getClubLogoUrl(cleanClub, 256)),
-    [cleanClub, isFreeAgent]
+    () => (isFreeAgent ? undefined : getClubLogoUrl(cleanClub, size)),
+    [cleanClub, isFreeAgent, size]
   );
   const theme = useMemo(
     () => getClubVisualTheme(cleanClub || 'FC'),
@@ -142,11 +134,77 @@ export const ClubNameWatermark: React.FC<ClubNameWatermarkProps> = ({
     };
   }, [cleanClub, curatedUrl, isFreeAgent]);
 
+  return {
+    cleanClub,
+    theme,
+    resolvedUrl: imgFailed ? null : resolvedUrl,
+    onError: () => setImgFailed(true),
+  };
+}
+
+interface ClubCrestBadgeProps {
+  clubName: string;
+  sizeClass?: string;
+}
+
+export const ClubCrestBadge: React.FC<ClubCrestBadgeProps> = ({
+  clubName,
+  sizeClass = 'w-5 h-5',
+}) => {
+  const { cleanClub, theme, resolvedUrl, onError } = useResolvedClubLogo(clubName, 96);
+  if (!cleanClub) return null;
+
+  if (resolvedUrl) {
+    return (
+      <span className={`${sizeClass} inline-flex items-center justify-center rounded-md bg-white/95 p-0.5 border border-white/25 shadow-xs shrink-0`}>
+        <img
+          src={resolvedUrl}
+          alt={cleanClub}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          onError={onError}
+          className="w-full h-full object-contain"
+        />
+      </span>
+    );
+  }
+
+  return (
+    <span className={`${sizeClass} relative inline-flex items-center justify-center shrink-0 select-none`}>
+      <svg viewBox="0 0 36 40" className="w-full h-full" aria-hidden="true">
+        <path
+          d="M18 2 L33 7.5 V19 C33 28.5 26.2 35.4 18 38.5 C9.8 35.4 3 28.5 3 19 V7.5 L18 2 Z"
+          fill={theme.primary}
+          stroke={theme.secondary}
+          strokeWidth="2"
+        />
+      </svg>
+      <span
+        style={{ color: theme.text }}
+        className="absolute inset-0 flex items-center justify-center font-extrabold text-[8px] leading-none pb-0.5"
+      >
+        {theme.monogram}
+      </span>
+    </span>
+  );
+};
+
+interface ClubNameWatermarkProps {
+  clubName: string;
+  variant?: 'banner' | 'card';
+}
+
+export const ClubNameWatermark: React.FC<ClubNameWatermarkProps> = ({
+  clubName,
+  variant = 'banner',
+}) => {
+  const { cleanClub, theme, resolvedUrl, onError } = useResolvedClubLogo(clubName, 256);
+
   if (!cleanClub) return null;
 
   const isBanner = variant === 'banner';
 
-  if (resolvedUrl && !imgFailed) {
+  if (resolvedUrl) {
     return (
       <div
         aria-hidden="true"
@@ -159,7 +217,7 @@ export const ClubNameWatermark: React.FC<ClubNameWatermarkProps> = ({
           alt=""
           referrerPolicy="no-referrer"
           loading="lazy"
-          onError={() => setImgFailed(true)}
+          onError={onError}
           className={
             isBanner
               ? 'h-40 w-40 sm:h-48 sm:w-48 object-contain drop-shadow-[0_4px_18px_rgba(0,0,0,0.45)]'

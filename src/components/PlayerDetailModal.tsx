@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Player, AgentProfile, Language, Currency, TrackedPlayer, TrainingAgreementData, getPlayerParentClubName, getPlayerPlayingClubName } from '../types/player';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import { TrainingAgreementPanel } from './TrainingAgreementPanel';
@@ -30,27 +30,28 @@ import {
   Calendar, 
   AlertTriangle, 
   ShieldCheck, 
-  DollarSign, 
   Play, 
-  Mail, 
   Phone, 
   Edit, 
   Clock, 
   Award,
-  Sparkles,
   FileText,
   Trash2,
-  Tag,
   Cake,
   UserCheck,
   Users,
   Save,
   Check,
-  CalendarPlus
+  CalendarPlus,
+  User,
+  Calculator,
+  Globe,
+  ArrowUpRight
 } from 'lucide-react';
 import { findCountry } from '../data/countries';
 import { getPlayerBirthdayInfo } from '../utils/birthdayAlerts';
-import { ClubNameWatermark } from './ClubNameWatermark';
+import { getClubVisualTheme } from '../utils/clubShields';
+import { ClubCrestBadge, ClubNameWatermark } from './ClubNameWatermark';
 
 interface PlayerDetailModalProps {
   isOpen: boolean;
@@ -76,6 +77,25 @@ interface PlayerDetailModalProps {
   onNavigateToTracker?: () => void;
   canEditPlayers?: boolean;
   canDeletePlayers?: boolean;
+}
+
+function normalizeSocialUrl(raw?: string): { href: string; display: string } | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return null;
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const cleanHost = parsed.hostname.replace(/^www\./i, '');
+    const cleanPath = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/$/, '');
+    return {
+      href: parsed.toString(),
+      display: `${cleanHost}${cleanPath}`,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
@@ -113,6 +133,12 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
     setNotesJustSaved(false);
   }, [player?.id, player?.notes, isOpen]);
 
+  const playingClubName = player ? getPlayerPlayingClubName(player) : '';
+  const clubTheme = useMemo(
+    () => getClubVisualTheme(playingClubName || 'FC'),
+    [playingClubName]
+  );
+
   if (!isOpen || !player) return null;
 
   const hasUnsavedNotes = notesDraft !== (player.notes || '');
@@ -143,46 +169,104 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
   const youthCat = player.youthCategory || 'Senior';
   const country = findCountry(player.nationality, player.countryCode);
   const bdayInfo = getPlayerBirthdayInfo(player);
+  const statusLabel = (rosterType === 'male' ? MALE_STATUS_TRANSLATIONS[language] : STATUS_TRANSLATIONS[language])[player.status] || player.status;
+
+  const statusDotClass =
+    player.status === 'Injured'
+      ? 'bg-rose-500'
+      : player.status === 'On Loan'
+      ? 'bg-sky-400'
+      : player.status === 'Pending Renewal' || player.status === 'Negotiating'
+      ? 'bg-amber-400'
+      : player.status === 'Retired' || player.status === 'Left Agency'
+      ? 'bg-slate-400'
+      : 'bg-emerald-400';
+
+  // Mandate timeline percentage (Signed -> Expiry)
+  const mandateProgressPct = (() => {
+    if (days < 0) return 100;
+    const startMs = Date.parse(player.contractStartDate);
+    const endMs = Date.parse(player.contractExpiryDate);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+      return Math.min(100, Math.max(12, Math.round(((365 - Math.min(365, days)) / 365) * 100)));
+    }
+    const pct = Math.round(((Date.now() - startMs) / (endMs - startMs)) * 100);
+    return Math.min(100, Math.max(4, pct));
+  })();
+
+  const valResolved = resolvePlayerMarketValuation(
+    player,
+    rosterType,
+    nextTransferWindowDate,
+    currency,
+    undefined,
+    getSavedFemaleCpiPct()
+  );
+  const compEst = valResolved.compEst;
+  const agentObj = findAgentProfile(agents, player.assignedAgent);
+  const socialLink = normalizeSocialUrl(player.socialMediaUrl);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
-      <div className="relative w-full max-w-3xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 my-8 overflow-hidden">
-        
-        {/* Top Banner with Image and Quick Identity */}
-        <div className="relative overflow-hidden bg-slate-900 text-white p-6 sm:p-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
+      <div className="relative w-full max-w-3xl h-[90vh] sm:h-[86vh] max-h-[780px] flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+
+        {/* Top Gold Hairline Accent */}
+        <div className="h-1 w-full shrink-0 bg-gradient-to-r from-gold-400 via-gold-500 to-amber-500" />
+
+        {/* Top Hero Banner with Club Glow, Avatar Frame & Identity */}
+        <div className="relative shrink-0 overflow-hidden bg-slate-950 text-white p-5 sm:px-8 sm:py-6 border-b border-slate-800/80">
+          {/* Dynamic Ambient Club Glow */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background: `radial-gradient(ellipse at 28% 20%, ${clubTheme.primary}38 0%, rgba(15, 23, 42, 0.25) 55%, rgba(2, 6, 23, 0.92) 100%)`
+            }}
+          />
+
           <button
             onClick={onClose}
             aria-label="Close dialog"
-            className="absolute right-4 top-4 rtl:right-auto rtl:left-4 z-20 p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
+            className="absolute right-4 top-4 rtl:right-auto rtl:left-4 z-20 p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
 
           <div className="relative flex flex-col sm:flex-row items-start sm:items-center gap-5">
-            {player.photoUrl ? (
-              <img 
-                src={player.photoUrl} 
-                alt={player.name}
-                referrerPolicy="no-referrer"
-                className="relative z-10 w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-gold-400/60 shadow-lg shrink-0" 
-              />
-            ) : (
-              <div className="relative z-10 w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gold-700 text-white font-extrabold flex items-center justify-center text-2xl border-2 border-gold-400/60 shrink-0">
-                {player.name.slice(0, 2).toUpperCase()}
+            {/* Framed Player Avatar + Live Status Indicator Dot */}
+            <div className="relative z-10 shrink-0">
+              <div className="p-0.5 rounded-2xl bg-gradient-to-br from-gold-300 via-gold-500 to-amber-700/70 shadow-lg">
+                {player.photoUrl ? (
+                  <img 
+                    src={player.photoUrl} 
+                    alt={player.name}
+                    referrerPolicy="no-referrer"
+                    className="w-20 h-20 sm:w-[88px] sm:h-[88px] rounded-[14px] object-cover bg-slate-900" 
+                  />
+                ) : (
+                  <div className="w-20 h-20 sm:w-[88px] sm:h-[88px] rounded-[14px] bg-gradient-to-br from-gold-600 to-amber-800 text-white font-extrabold flex items-center justify-center text-2xl tracking-tight">
+                    {player.name.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
               </div>
-            )}
+              <span
+                title={statusLabel}
+                className={`absolute -bottom-1 -right-1 rtl:-right-auto rtl:-left-1 w-4 h-4 rounded-full border-2 border-slate-950 shadow-sm ${statusDotClass}`}
+              />
+            </div>
 
+            {/* Center Identity Block with Transparent Club Watermark */}
             <div className="min-w-0 flex-1 relative py-1">
               <div className="pointer-events-none select-none absolute -inset-y-8 -inset-x-4">
                 <ClubNameWatermark
-                  clubName={getPlayerPlayingClubName(player)}
+                  clubName={playingClubName}
                   variant="banner"
                 />
               </div>
 
               <div className="relative z-10">
-                <div className="flex flex-wrap items-center gap-2 mb-1">
-                  <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${
+                <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
                     player.status === 'Injured'
                       ? 'bg-rose-500/20 text-rose-200 border-rose-500/40'
                       : player.status === 'Retired' || player.status === 'Left Agency'
@@ -191,27 +275,35 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                       ? 'bg-sky-500/20 text-sky-200 border-sky-500/40'
                       : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                   }`}>
-                    {(rosterType === 'male' ? MALE_STATUS_TRANSLATIONS[language] : STATUS_TRANSLATIONS[language])[player.status] || player.status}
+                    {statusLabel}
                   </span>
 
                   {/* Youth Category Badge */}
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${getYouthBadgeColor(youthCat)}`}>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${getYouthBadgeColor(youthCat)}`}>
                     {youthCat}
                   </span>
 
-                  <span className="text-xs text-slate-400">
-                    {POSITION_TRANSLATIONS[language][player.position] || player.position} {player.jerseyNumber > 0 && `· #${player.jerseyNumber}`}
+                  <span className="text-xs text-slate-300 font-medium">
+                    {POSITION_TRANSLATIONS[language][player.position] || player.position}
+                    {player.jerseyNumber > 0 && (
+                      <span className="ml-1.5 rtl:ml-0 rtl:mr-1.5 px-1.5 py-0.2 rounded bg-white/10 text-gold-200 font-mono-tabular text-[11px] font-bold">
+                        #{player.jerseyNumber}
+                      </span>
+                    )}
                   </span>
                 </div>
 
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight drop-shadow-[0_2px_10px_rgba(15,23,42,0.92)]">
+                <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-tight drop-shadow-[0_2px_12px_rgba(2,6,23,0.95)]">
                   {player.name}
                 </h1>
 
-                <div className="text-sm text-slate-300 mt-1 flex flex-wrap items-center gap-2 drop-shadow-[0_1px_6px_rgba(15,23,42,0.85)]">
-                  <strong className="text-white">{getPlayerPlayingClubName(player)}</strong>
+                <div className="text-[11px] sm:text-xs text-slate-300 mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 drop-shadow-[0_1px_6px_rgba(2,6,23,0.9)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ClubCrestBadge clubName={playingClubName} sizeClass="w-4 h-4 sm:w-5 sm:h-5" />
+                    <strong className="text-white font-semibold">{playingClubName}</strong>
+                  </span>
                   {player.isOnLoan && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/40">
                       <span>{t.onLoanBadge}</span>
                       <span aria-hidden="true">·</span>
                       <span>
@@ -219,23 +311,38 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                       </span>
                     </span>
                   )}
-                  <span>·</span>
+                  <span className="text-slate-500">·</span>
                   <span>{player.league}</span>
-                  <span>·</span>
-                  <span>{player.age} yrs ({player.nationality})</span>
+                  <span className="text-slate-500">·</span>
+                  <span>{player.age} {isHe ? 'שנים' : 'yrs'} ({player.nationality})</span>
+                  {country?.isEu && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 border border-indigo-400/40">
+                      {isHe ? 'דרכון אירופי' : 'EU Passport'}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* Contract countdown card */}
-            <div className="relative z-10 bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 text-right rtl:text-left shrink-0">
-              <span className="text-[11px] text-slate-400 block">Agency Mandate Expiry:</span>
-              <span className={`text-base font-bold font-mono-tabular block mt-0.5 ${
-                is1MonthAlert ? 'text-amber-400' : 'text-emerald-400'
+            {/* Mandate Expiry Glass Pill */}
+            <div className={`relative z-10 rounded-xl px-3.5 py-2.5 text-right rtl:text-left shrink-0 backdrop-blur-xs border ${
+              is1MonthAlert || days < 0
+                ? 'bg-amber-950/45 border-amber-500/40'
+                : 'bg-slate-900/75 border-slate-700/80'
+            }`}>
+              <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 block">
+                {isHe ? 'תוקף מנדט סוכנות' : 'Agency Mandate Expiry'}
+              </span>
+              <span className={`text-sm sm:text-base font-extrabold font-mono-tabular block mt-0.5 ${
+                days < 0
+                  ? 'text-rose-400'
+                  : is1MonthAlert
+                  ? 'text-amber-400'
+                  : 'text-emerald-400'
               }`}>
                 {days < 0 ? `${Math.abs(days)}d Overdue` : `${days} Days Left`}
               </span>
-              <div className="text-[11px] text-slate-400 font-mono-tabular mt-0.5">
+              <div className="text-[10px] text-slate-400 font-mono-tabular mt-0.5">
                 {formatDatePretty(player.contractExpiryDate)}
               </div>
             </div>
@@ -243,7 +350,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
 
           {/* 1-Month Critical Expiration Notification if active */}
           {is1MonthAlert && (
-            <div className="mt-4 p-3 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs flex items-center justify-between gap-2">
+            <div className="relative z-10 mt-4 p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
@@ -253,7 +360,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
               {canEditPlayers && (
                 <button
                   onClick={() => onQuickExtend(player)}
-                  className="px-2.5 py-1 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded transition-colors whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   Renew Contract Now
                 </button>
@@ -262,26 +369,29 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
           )}
         </div>
 
-        {/* Tab navigation */}
-        <div className="flex items-center overflow-x-auto scrollbar-none border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 bg-slate-50/50 dark:bg-slate-800/50 text-xs font-medium">
+        {/* Modern Tab Navigation with Icons */}
+        <div className="shrink-0 flex items-center overflow-x-auto scrollbar-none border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 bg-slate-50/80 dark:bg-slate-900/90 text-[11px] sm:text-xs font-medium">
           <button
             onClick={() => setActiveTab('overview')}
-            className={`py-3 px-3.5 sm:px-4 border-b-2 font-semibold whitespace-nowrap transition-colors ${
+            className={`py-2.5 px-3 sm:px-3.5 border-b-2 font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
               activeTab === 'overview'
-                ? 'border-gold-500 text-gold-700 dark:text-gold-300'
+                ? 'border-gold-500 text-gold-700 dark:text-gold-300 bg-white/70 dark:bg-slate-800/40'
                 : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            {language === 'he' ? 'סקירת שחקן/ית' : 'Player Overview & Vitals'}
+            <User className="w-3.5 h-3.5 opacity-80" />
+            <span>{language === 'he' ? 'סקירת שחקן/ית' : 'Player Overview & Vitals'}</span>
           </button>
+
           <button
             onClick={() => setActiveTab('training-agreement')}
-            className={`py-3 px-3.5 sm:px-4 border-b-2 font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+            className={`py-2.5 px-3 sm:px-3.5 border-b-2 font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
               activeTab === 'training-agreement'
-                ? 'border-gold-500 text-gold-700 dark:text-gold-300'
+                ? 'border-gold-500 text-gold-700 dark:text-gold-300 bg-white/70 dark:bg-slate-800/40'
                 : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
+            <Award className="w-3.5 h-3.5 opacity-80" />
             <span>{language === 'he' ? 'הסכם אימון (מועדון)' : 'Training Agreement'}</span>
             {player.trainingAgreement?.contractMode === 'ifa_regulations' ? (
               <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
@@ -293,24 +403,28 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
               </span>
             ) : null}
           </button>
+
           <button
             onClick={() => setActiveTab('contract')}
-            className={`py-3 px-3.5 sm:px-4 border-b-2 font-semibold whitespace-nowrap transition-colors ${
+            className={`py-2.5 px-3 sm:px-3.5 border-b-2 font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
               activeTab === 'contract'
-                ? 'border-gold-500 text-gold-700 dark:text-gold-300'
+                ? 'border-gold-500 text-gold-700 dark:text-gold-300 bg-white/70 dark:bg-slate-800/40'
                 : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            {language === 'he' ? 'חוזה ייצוג סוכנות' : 'Agency Contract & Terms'}
+            <ShieldCheck className="w-3.5 h-3.5 opacity-80" />
+            <span>{language === 'he' ? 'חוזה ייצוג סוכנות' : 'Agency Contract & Terms'}</span>
           </button>
+
           <button
             onClick={() => setActiveTab('notes')}
-            className={`py-3 px-3.5 sm:px-4 border-b-2 font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+            className={`py-2.5 px-3 sm:px-3.5 border-b-2 font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
               activeTab === 'notes'
-                ? 'border-gold-500 text-gold-700 dark:text-gold-300'
+                ? 'border-gold-500 text-gold-700 dark:text-gold-300 bg-white/70 dark:bg-slate-800/40'
                 : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
+            <FileText className="w-3.5 h-3.5 opacity-80" />
             <span>{isHe ? 'הערות ואסטרטגיה' : 'Notes & Strategy'}</span>
             {Boolean(player.notes && player.notes.trim()) && (
               <span
@@ -321,158 +435,171 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
           </button>
         </div>
 
-        {/* Tab Body */}
-        <div className="p-6 space-y-5 max-h-[60vh] overflow-y-auto">
+        {/* Tab Body (Fixed Flex Height Across All Tabs) */}
+        <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3.5 overflow-y-auto [scrollbar-gutter:stable]">
           {activeTab === 'overview' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
-                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 sm:col-span-2">
-                  <span className="text-[11px] text-slate-500 block">Age Category</span>
-                  <strong className="text-sm text-slate-900 dark:text-white">{youthCat}</strong>
-                </div>
-
-                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 sm:col-span-2">
-                  <span className="text-[11px] text-slate-500 block">Position</span>
-                  <strong className="text-sm text-slate-900 dark:text-white">{POSITION_TRANSLATIONS[language][player.position] || player.position}</strong>
-                </div>
-
-                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 col-span-2 sm:col-span-2">
-                  <span className="text-[11px] text-slate-500 block">Dominant Foot</span>
-                  <strong className="text-sm text-slate-900 dark:text-white">{player.dominantFoot}</strong>
-                </div>
-
-                {/* Market Valuation Box (includes Est. Training Compensation) */}
-                {(() => {
-                  const valResolved = resolvePlayerMarketValuation(
-                    player,
-                    rosterType,
-                    nextTransferWindowDate,
-                    currency,
-                    undefined,
-                    getSavedFemaleCpiPct()
-                  );
-                  const compEst = valResolved.compEst;
-                  return (
-                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 col-span-2 sm:col-span-3">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[11px] text-slate-500 block">Market Valuation</span>
-                        <strong className="text-sm text-emerald-700 dark:text-emerald-400 font-mono-tabular">
-                          {valResolved.displayValue}
-                        </strong>
-                      </div>
-                      <div className="mt-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/70">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
-                            {t.estTrainingCompensation}:
-                          </span>
-                          {compEst.status === 'calculated' ? (
-                            <strong className="text-sm text-emerald-700 dark:text-emerald-400 font-mono-tabular">
-                              {formatCurrencyAmount(compEst.amountIls, 'ILS', currency)}
-                              {currency !== 'ILS' && (
-                                <span className="text-[10px] font-normal text-slate-500 ml-1 rtl:ml-0 rtl:mr-1">
-                                  ({formatIls(compEst.amountIls)})
-                                </span>
-                              )}
-                            </strong>
-                          ) : (
-                            <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                              {t.missingJoinedClubForComp}
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">
-                          {t.estimatedAsOf.replace('{date}', formatDatePretty(compEst.targetDate))} ·{' '}
-                          {rosterType === 'male' ? t.cat1GrossLabel : t.women50ThresholdLabel}
-                        </span>
-                        {player.isOnLoan && getPlayerParentClubName(player) && (
-                          <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 block mt-0.5">
-                            {t.calculatedWithParentClubOnly}: {getPlayerParentClubName(player)}
-                          </span>
-                        )}
-                        {compEst.status === 'calculated' && !compEst.isEligible && compEst.reason && (
-                          <span className="text-[10px] text-rose-600 dark:text-rose-400 block mt-1 leading-snug">
-                            {compEst.reason}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Birthday & Countdown Card */}
-                <div className="p-3 rounded-lg bg-pink-50/60 dark:bg-pink-950/20 border border-pink-200/60 dark:border-pink-900/40 col-span-2 sm:col-span-3 flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-pink-700 dark:text-pink-300 flex items-center gap-1">
-                      <Cake className="w-3.5 h-3.5 text-pink-500" />
-                      <span>Date of Birth / Birthday</span>
-                    </span>
-                    {bdayInfo && (
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        bdayInfo.isToday
-                          ? 'bg-rose-600 text-white animate-pulse'
-                          : bdayInfo.isThisWeek
-                          ? 'bg-pink-200 dark:bg-pink-900 text-pink-900 dark:text-pink-100'
-                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                      }`}>
-                        {bdayInfo.isToday ? 'TODAY! 🎉' : `in ${bdayInfo.daysUntil} days`}
-                      </span>
-                    )}
-                  </div>
-                  <strong className="text-sm text-slate-900 dark:text-white font-mono-tabular block mt-1">
-                    {player.birthDate ? `${player.birthDate} (${player.age} yrs)` : `${player.age} yrs`}
+            <div className="space-y-3.5">
+              {/* Compact 4-Column Quick Vitals Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 min-w-0">
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 block leading-tight">
+                    {isHe ? 'קטגוריית גיל' : 'Age Category'}
+                  </span>
+                  <strong className="text-xs font-bold text-slate-900 dark:text-white mt-1 block leading-snug break-words">
+                    {youthCat}
                   </strong>
                 </div>
 
-                {/* Country Card */}
-                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 sm:col-span-3">
-                  <span className="text-[11px] text-slate-500 block">Nationality & Country Code</span>
-                  <strong className="text-sm text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5 mt-0.5">
-                    <span>{player.nationality}</span>
-                    {player.countryCode && (
-                      <span className="text-xs text-slate-400 font-mono">({player.countryCode})</span>
-                    )}
-                    {country?.isEu && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                        {isHe ? 'דרכון אירופי (EU)' : 'EU Passport'}
-                      </span>
-                    )}
+                <div className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 min-w-0">
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 block leading-tight">
+                    {isHe ? 'עמדה' : 'Position'}
+                  </span>
+                  <strong className="text-xs font-bold text-slate-900 dark:text-white mt-1 block leading-snug break-words">
+                    {POSITION_TRANSLATIONS[language][player.position] || player.position}
                   </strong>
                 </div>
 
-                {/* Joined Current Club Card */}
-                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 sm:col-span-3">
-                  <span className="text-[11px] text-slate-500 flex items-center gap-1">
-                    <Calendar className="w-3 h-3 text-emerald-600" />
-                    <span>
-                      {t.joinedCurrentClub}
-                      {player.isOnLoan ? (isHe ? ' (מועדון אם)' : ' (Parent Club)') : ''}
+                <div className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 min-w-0">
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 block leading-tight">
+                    {isHe ? 'רגל חזקה' : 'Dominant Foot'}
+                  </span>
+                  <strong className="text-xs font-bold text-slate-900 dark:text-white mt-1 block leading-snug break-words">
+                    {player.dominantFoot}
+                  </strong>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 min-w-0">
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 flex items-center gap-1 leading-tight">
+                    <Calendar className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span className="break-words">
+                      {t.joinedClubShort}
+                      {player.isOnLoan ? (isHe ? ' (אם)' : ' (Parent)') : ''}
                     </span>
                   </span>
-                  <strong className="text-sm text-slate-900 dark:text-white font-mono-tabular block mt-0.5">
-                    {formatJoinedClubDate(player.joinedCurrentClubDate) || (language === 'he' ? 'לא הוגדר' : 'Not specified')}
+                  <strong className="text-xs font-bold text-slate-900 dark:text-white font-mono-tabular mt-1 block leading-snug break-words">
+                    {formatJoinedClubDate(player.joinedCurrentClubDate) || (isHe ? 'לא הוגדר' : 'Not set')}
                   </strong>
                 </div>
+              </div>
 
-                {player.isOnLoan && (
-                  <div className="p-3 rounded-lg bg-sky-50/70 dark:bg-sky-950/25 border border-sky-200/80 dark:border-sky-800/60 col-span-2 sm:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 block">
-                        {isHe ? 'מועדון האם (בעל הכרטיס · חישוב דמי השבחה)' : 'Parent Club (Rights Holder · Training Comp.)'}
+              {/* Parent vs Loan Ownership Strip (when on loan) */}
+              {player.isOnLoan && (
+                <div className="p-3.5 rounded-xl bg-sky-50/75 dark:bg-sky-950/25 border border-sky-200/80 dark:border-sky-800/60 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-sky-700 dark:text-sky-300 block">
+                      {isHe ? 'מועדון האם (בעל הכרטיס · דמי השבחה)' : 'Parent Club (Rights Holder · Training Comp.)'}
+                    </span>
+                    <strong className="text-sm text-slate-900 dark:text-white mt-0.5 block">
+                      {getPlayerParentClubName(player) || '—'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-sky-700 dark:text-sky-300 block">
+                      {isHe ? 'קבוצה נוכחית בהשאלה' : 'Currently On Loan With'}
+                    </span>
+                    <strong className="text-sm text-slate-900 dark:text-white mt-0.5 block">
+                      {player.loanClubName?.trim() || '—'}
+                    </strong>
+                  </div>
+                </div>
+              )}
+
+              {/* Featured Valuation + Identity/Birthday Bento Row */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                {/* Financial & Training Compensation Card */}
+                <div className="sm:col-span-7 p-3.5 rounded-xl bg-gradient-to-br from-emerald-50/60 via-white to-slate-50 dark:from-emerald-950/25 dark:via-slate-900 dark:to-slate-800/60 border border-emerald-200/70 dark:border-emerald-900/40 flex flex-col justify-between min-w-0">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80 dark:border-slate-800">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <Calculator className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>{isHe ? 'שווי שוק מוערך' : 'Market Valuation'}</span>
+                    </span>
+                    <strong className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400 font-mono-tabular">
+                      {valResolved.displayValue}
+                    </strong>
+                  </div>
+
+                  <div className="pt-2 space-y-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        {t.estTrainingCompensation}:
                       </span>
-                      <strong className="text-sm text-slate-900 dark:text-white">
-                        {getPlayerParentClubName(player) || '—'}
-                      </strong>
+                      {compEst.status === 'calculated' ? (
+                        <strong className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400 font-mono-tabular text-right rtl:text-left">
+                          {formatCurrencyAmount(compEst.amountIls, 'ILS', currency)}
+                          {currency !== 'ILS' && (
+                            <span className="text-[10px] font-normal text-slate-500 ml-1 rtl:ml-0 rtl:mr-1">
+                              ({formatIls(compEst.amountIls)})
+                            </span>
+                          )}
+                        </strong>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 text-right rtl:text-left">
+                          {t.missingJoinedClubForComp}
+                        </span>
+                      )}
                     </div>
-                    <div>
-                      <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 block">
-                        {isHe ? 'קבוצה נוכחית בהשאלה' : 'Currently On Loan With'}
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block leading-snug break-words">
+                      {t.estimatedAsOf.replace('{date}', formatDatePretty(compEst.targetDate))} ·{' '}
+                      {rosterType === 'male' ? t.cat1GrossLabel : t.women50ThresholdLabel}
+                    </span>
+                    {player.isOnLoan && getPlayerParentClubName(player) && (
+                      <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 block leading-snug break-words">
+                        {t.calculatedWithParentClubOnly}: {getPlayerParentClubName(player)}
                       </span>
-                      <strong className="text-sm text-slate-900 dark:text-white">
-                        {player.loanClubName?.trim() || '—'}
+                    )}
+                    {compEst.status === 'calculated' && !compEst.isEligible && compEst.reason && (
+                      <span className="text-[10px] text-rose-600 dark:text-rose-400 block pt-0.5 leading-snug break-words">
+                        {compEst.reason}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Balanced Birthday + Nationality & Passport Card */}
+                <div className="sm:col-span-5 p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between gap-2.5 min-w-0">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-pink-700 dark:text-pink-300 flex items-center gap-1.5">
+                        <Cake className="w-3.5 h-3.5 text-pink-500 shrink-0" />
+                        <span>{isHe ? 'תאריך לידה' : 'Date of Birth'}</span>
+                      </span>
+                      {bdayInfo && (
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
+                          bdayInfo.isToday
+                            ? 'bg-rose-600 text-white border-rose-500 animate-pulse'
+                            : bdayInfo.isThisWeek
+                            ? 'bg-pink-100 dark:bg-pink-950/70 text-pink-800 dark:text-pink-200 border-pink-200 dark:border-pink-800'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}>
+                          {bdayInfo.isToday ? 'TODAY! 🎉' : `in ${bdayInfo.daysUntil}d`}
+                        </span>
+                      )}
+                    </div>
+                    <strong className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white font-mono-tabular block mt-1 leading-snug break-words">
+                      {player.birthDate ? `${player.birthDate} (${player.age} yrs)` : `${player.age} yrs`}
+                    </strong>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/70">
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <Globe className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>{isHe ? 'אזרחות ודרכון' : 'Nationality & Passport'}</span>
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      <strong className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white leading-snug break-words">
+                        {player.nationality}
                       </strong>
+                      {player.countryCode && (
+                        <span className="text-[11px] text-slate-400 font-mono">({player.countryCode})</span>
+                      )}
+                      {country?.isEu && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                          {isHe ? 'דרכון אירופי (EU)' : 'EU Passport'}
+                        </span>
+                      )}
                     </div>
                   </div>
-                )}
+                </div>
               </div>
 
               {/* Minor Female Player Transfer Eligibility & Timeline Card (<17) */}
@@ -501,18 +628,18 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                 );
               })()}
 
-              {/* Video highlights reel */}
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-lg bg-emerald-600 text-white">
+              {/* Dark Media Banner for Video Highlights Reel */}
+              <div className="relative overflow-hidden p-4 rounded-xl bg-gradient-to-r from-slate-900 via-slate-900 to-emerald-950/90 border border-slate-800 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
                     <Play className="w-4 h-4 fill-current" />
                   </div>
                   <div>
-                    <strong className="text-sm text-slate-900 dark:text-white block">
-                      Video Highlights Reel Available
+                    <strong className="text-sm font-bold text-white block">
+                      {isHe ? 'סרטון ביצועים זמין לצפייה' : 'Video Highlights Reel Available'}
                     </strong>
-                    <span className="text-xs text-slate-500">
-                      Match actions, defensive coverages, tactical analysis
+                    <span className="text-xs text-slate-300">
+                      {isHe ? 'מהלכי משחק, סיקור הגנתי וניתוח טקטי' : 'Match actions, defensive coverages, tactical analysis'}
                     </span>
                   </div>
                 </div>
@@ -523,68 +650,130 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                     player.videoHighlightsUrl || 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
                     player
                   )}
-                  className="px-3.5 py-2 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition-colors flex items-center gap-1.5 shrink-0"
+                  className="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-colors flex items-center justify-center gap-1.5 shrink-0"
                 >
-                  <Play className="w-3.5 h-3.5" />
+                  <Play className="w-3.5 h-3.5 fill-current" />
                   <span>{t.watchReel}</span>
                 </button>
               </div>
 
-              {/* Contact, Parent & Assigned Agent Info */}
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-xs space-y-3">
-                <h4 className="font-bold uppercase tracking-wider text-slate-500 text-[11px]">
+              {/* Contact, Parent, Social Media & Assigned Agent Action Tiles */}
+              <div className="space-y-2">
+                <h4 className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
                   {language === 'he'
-                    ? 'פרטי קשר, הורה מלווה וסוכן מטפל'
-                    : 'Player Contact, Parent & Assigned Agent'}
+                    ? 'פרטי קשר, הורה מלווה, סוכן ורשת חברתית'
+                    : 'Player Contact, Parent, Agent & Social Media'}
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-700 dark:text-slate-300">
-                  <div className="flex items-center gap-2">
-                    <Phone className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <div>
-                      <span className="text-[10px] text-slate-400 block">{t.playerPhone}</span>
-                      <span className="font-mono-tabular font-semibold" dir="ltr">
-                        {player.contactPhone || (language === 'he' ? 'לא הוזן' : 'Not provided')}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Users className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <div>
-                      <span className="text-[10px] text-slate-400 block">{t.accompanyingParentName}</span>
-                      <span className="font-semibold">
-                        {player.parentName || (language === 'he' ? 'לא הוזן' : 'Not provided')}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Mail className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <div>
-                      <span className="text-[10px] text-slate-400 block">Email</span>
-                      <span>{player.contactEmail || 'agency-rep@britsportgroup.com'}</span>
-                    </div>
-                  </div>
-
-                  {(() => {
-                    const agentObj = findAgentProfile(agents, player.assignedAgent);
-                    return (
-                      <div className="flex items-start gap-2">
-                        <UserCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                        <div>
-                          <span className="text-[10px] text-slate-400 block">{t.assignedAgent}</span>
-                          <strong className="text-slate-900 dark:text-white block">
-                            {player.assignedAgent || t.unassigned}
-                          </strong>
-                          {agentObj && (agentObj.phone || agentObj.email) && (
-                            <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono-tabular block mt-0.5">
-                              {[agentObj.phone, agentObj.email].filter(Boolean).join(' · ')}
-                            </span>
-                          )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  {/* Player Phone Tile */}
+                  {player.contactPhone ? (
+                    <a
+                      href={`tel:${player.contactPhone}`}
+                      className="group p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-emerald-400 dark:hover:border-emerald-700 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 transition-colors flex items-center justify-between gap-2 min-w-0"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/70 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                          <Phone className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10px] text-slate-400 block leading-tight">{t.playerPhone}</span>
+                          <span className="font-mono-tabular text-xs font-semibold text-slate-900 dark:text-white leading-snug break-words block" dir="ltr">
+                            {player.contactPhone}
+                          </span>
                         </div>
                       </div>
-                    );
-                  })()}
+                      <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600 shrink-0" />
+                    </a>
+                  ) : (
+                    <div className="p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center shrink-0">
+                        <Phone className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10px] text-slate-400 block leading-tight">{t.playerPhone}</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-snug block">
+                          {isHe ? 'לא הוזן' : 'Not provided'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Accompanying Parent Tile */}
+                  <div className="p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <Users className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-[10px] text-slate-400 block leading-tight">{t.accompanyingParentName}</span>
+                      <span className="text-xs font-semibold text-slate-900 dark:text-white leading-snug break-words block">
+                        {player.parentName || (isHe ? 'לא הוזן' : 'Not provided')}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Assigned Agent Tile */}
+                  <div className="p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-gold-50 dark:bg-gold-950/60 border border-gold-200/70 dark:border-gold-800/50 text-gold-700 dark:text-gold-400 flex items-center justify-center shrink-0">
+                        <UserCheck className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10px] text-slate-400 block leading-tight">{t.assignedAgent}</span>
+                        <strong className="text-xs text-slate-900 dark:text-white leading-snug break-words block">
+                          {player.assignedAgent || t.unassigned}
+                        </strong>
+                        {agentObj?.phone && (
+                          <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono-tabular block" dir="ltr">
+                            {agentObj.phone}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {agentObj?.phone && (
+                      <a
+                        href={`tel:${agentObj.phone}`}
+                        title={agentObj.phone}
+                        className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-emerald-700 dark:text-emerald-400 hover:border-emerald-500 transition-colors shrink-0"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+
+                  {/* Player Social Media Profile Link Tile */}
+                  {socialLink ? (
+                    <a
+                      href={socialLink.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-emerald-400 dark:hover:border-emerald-700 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 transition-colors flex items-center justify-between gap-2 min-w-0"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/70 dark:border-indigo-800/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                          <Globe className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10px] text-slate-400 block leading-tight">{t.socialMediaProfile}</span>
+                          <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 leading-snug break-all block" dir="ltr">
+                            {socialLink.display}
+                          </span>
+                        </div>
+                      </div>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 shrink-0" />
+                    </a>
+                  ) : (
+                    <div className="p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center shrink-0">
+                        <Globe className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10px] text-slate-400 block leading-tight">{t.socialMediaProfile}</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-snug block">
+                          {isHe ? 'לא הוזן' : 'Not provided'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -603,62 +792,105 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
 
           {activeTab === 'contract' && (
             <div className="space-y-4 text-xs">
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 space-y-3">
-                <h4 className="font-bold text-slate-900 dark:text-white text-sm">
-                  Agency Representation Contract Breakdown
-                </h4>
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Agency Contract Core Card */}
+              <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="text-slate-500 block">Representation Type:</span>
-                    <strong className="text-slate-800 dark:text-slate-200 text-sm">
+                    <h4 className="font-bold text-slate-900 dark:text-white text-sm">
+                      {isHe ? 'פירוט חוזה ייצוג סוכנות' : 'Agency Representation Contract Breakdown'}
+                    </h4>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHe ? 'מעקב תוקף בלעדיות ועמלת ייצוג' : 'Representation mandate exclusivity and commission terms'}
+                    </span>
+                  </div>
+                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold ${badge.badgeClass}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`}></span>
+                    <span>{badge.label}</span>
+                  </span>
+                </div>
+
+                {/* Mandate Timeline Progress Bar */}
+                <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px] font-medium">
+                    <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>{isHe ? 'ציר זמן מנדט' : 'Mandate Timeline'}</span>
+                    </span>
+                    <span className={`font-bold font-mono-tabular ${
+                      days < 0
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : is1MonthAlert
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-700 dark:text-emerald-400'
+                    }`}>
+                      {days < 0
+                        ? isHe ? `באיחור של ${Math.abs(days)} ימים` : `${Math.abs(days)} days overdue`
+                        : isHe ? `${days} ימים נותרו (${100 - mandateProgressPct}%)` : `${days} days remaining (${100 - mandateProgressPct}%)`}
+                    </span>
+                  </div>
+
+                  <div className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        days < 0
+                          ? 'bg-gradient-to-r from-rose-500 to-red-600'
+                          : is1MonthAlert
+                          ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                          : 'bg-gradient-to-r from-emerald-500 to-teal-500'
+                      }`}
+                      style={{ width: `${mandateProgressPct}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
+                    <span>
+                      {isHe ? 'חתימה:' : 'Signed:'}{' '}
+                      <strong className="text-slate-800 dark:text-slate-200">{formatDatePretty(player.contractStartDate)}</strong>
+                    </span>
+                    <span>
+                      {isHe ? 'סיום:' : 'Expiry:'}{' '}
+                      <strong className="text-slate-800 dark:text-slate-200">{formatDatePretty(player.contractExpiryDate)}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Mandate Terms Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                    <span className="text-[11px] text-slate-500 block">
+                      {isHe ? 'סוג ייצוג' : 'Representation Type'}
+                    </span>
+                    <strong className="text-slate-900 dark:text-white text-sm mt-0.5 block">
                       {player.representationType} Mandate
                     </strong>
                   </div>
-                  <div>
-                    <span className="text-slate-500 block">Agency Commission Fee:</span>
-                    <strong className="text-emerald-700 dark:text-emerald-400 text-sm font-mono-tabular">
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                    <span className="text-[11px] text-slate-500 block">
+                      {isHe ? 'עמלת סוכנות' : 'Agency Commission Fee'}
+                    </span>
+                    <strong className="text-emerald-700 dark:text-emerald-400 text-sm font-mono-tabular mt-0.5 block">
                       {player.agencyFeePct}%
                     </strong>
                   </div>
-                  <div>
-                    <span className="text-slate-500 block">Agreement Signed:</span>
-                    <span className="font-mono-tabular text-slate-700 dark:text-slate-300">
-                      {formatDatePretty(player.contractStartDate)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Agreement Expiration:</span>
-                    <strong className="font-mono-tabular text-slate-900 dark:text-white">
-                      {formatDatePretty(player.contractExpiryDate)}
-                    </strong>
-                  </div>
                 </div>
 
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-700/60 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold ${badge.badgeClass}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`}></span>
-                      <span>{badge.label}</span>
-                    </span>
-                  </div>
-
-                  {canEditPlayers && (
+                {canEditPlayers && (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700/60 flex items-center justify-end">
                     <button
                       onClick={() => onQuickExtend(player)}
-                      className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition-colors"
+                      className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition-colors shadow-xs"
                     >
                       {t.extend}
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
 
           {activeTab === 'notes' && (
-            <div className="space-y-3 text-xs">
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 space-y-3">
+            <div className="space-y-3 text-xs h-full flex flex-col">
+              <div className="p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 space-y-3 flex-1 flex flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-1.5">
@@ -691,7 +923,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                 {canEditPlayers && onSaveNotes ? (
                   <>
                     <textarea
-                      rows={6}
+                      rows={8}
                       maxLength={4096}
                       value={notesDraft}
                       onChange={e => {
@@ -709,7 +941,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                           ? 'כתבו כאן הערות מקצועיות, תוכנית קידום, מועדונים מתאימים, תנאי מעבר או משימות המשך...'
                           : 'Write scouting feedback, development plan, target clubs, contract strategy, or next steps...'
                       }
-                      className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 leading-relaxed resize-y"
+                      className="w-full flex-1 min-h-[180px] px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 leading-relaxed resize-none"
                     />
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -761,7 +993,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
         </div>
 
         {/* Footer Actions with Easy Delete Option */}
-        <div className="p-4 px-6 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 flex items-center justify-between">
+        <div className="shrink-0 p-4 px-6 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 flex items-center justify-between">
           {canDeletePlayers ? (
             <button
               onClick={() => {
@@ -784,7 +1016,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
             <div className="flex items-center gap-2">
               <button
                 onClick={() => onEdit(player)}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 transition-colors"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 transition-colors"
               >
                 <Edit className="w-3.5 h-3.5" />
                 <span>{t.editPlayer}</span>
