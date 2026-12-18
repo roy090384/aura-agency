@@ -18,7 +18,8 @@ import {
   Columns3,
   ListTree,
   AlertTriangle,
-  Sparkles
+  PanelRight,
+  ChevronRight
 } from 'lucide-react';
 import {
   Player,
@@ -31,6 +32,7 @@ import {
   isPlayerEligibleForMatchCenter
 } from '../types/player';
 import { getClubVisualTheme, getClubLogoUrl } from '../utils/clubShields';
+import { MatchScoutBriefing } from './MatchScoutBriefing';
 
 interface YouthMatchesViewProps {
   malePlayers: Player[];
@@ -44,7 +46,7 @@ const CACHE_TTL_MS = 15 * 60 * 1000;
 const SUPPORTED_TIERS: SupportedYouthMatchTier[] = ['U14', 'U15', 'U16', 'U17', 'U19'];
 const OVERLAP_WINDOW_MS = 90 * 60 * 1000; // 90 minutes
 
-type ViewMode = 'timeline' | 'board';
+type ViewMode = 'split' | 'timeline' | 'board';
 type ClashFilter = 'all' | 'overlaps' | 'doubleheaders';
 
 function resolvePlayerTier(player: Player): SupportedYouthMatchTier | null {
@@ -235,7 +237,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [viewMode, setViewMode] = useState<ViewMode>('timeline');
+  const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [clashFilter, setClashFilter] = useState<ClashFilter>('all');
   const [selectedTier, setSelectedTier] = useState<'ALL' | SupportedYouthMatchTier>('ALL');
   const [selectedClub, setSelectedClub] = useState<string>('ALL');
@@ -243,6 +245,8 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showCoverageDetails, setShowCoverageDetails] = useState<boolean>(false);
   const [copiedBrief, setCopiedBrief] = useState<boolean>(false);
+  const [selectedMatchId, setSelectedMatchId] = useState<string>('');
+  const [isMobileBriefingOpen, setIsMobileBriefingOpen] = useState<boolean>(false);
 
   // Filter male roster strictly to active, non-injured U14, U15, U16, U17, U19 players
   const eligibleMaleYouthPlayers = useMemo(() => {
@@ -285,57 +289,117 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
         return;
       }
 
-      if (!forceRefresh) {
-        try {
-          const cachedRaw = localStorage.getItem(YOUTH_MATCHES_CACHE_KEY);
-          if (cachedRaw) {
-            const parsed = JSON.parse(cachedRaw) as {
-              fingerprint: string;
-              cachedAt: number;
-              payload: YouthMatchesApiResponse;
-            };
-            if (
-              parsed &&
-              parsed.fingerprint === rosterFingerprint &&
-              Date.now() - parsed.cachedAt < CACHE_TTL_MS
-            ) {
+      let staleCachedPayload: YouthMatchesApiResponse | null = null;
+      try {
+        const cachedRaw = localStorage.getItem(YOUTH_MATCHES_CACHE_KEY);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw) as {
+            fingerprint: string;
+            cachedAt: number;
+            payload: YouthMatchesApiResponse;
+          };
+          if (parsed && parsed.fingerprint === rosterFingerprint && parsed.payload) {
+            staleCachedPayload = parsed.payload;
+            if (!forceRefresh && Date.now() - parsed.cachedAt < CACHE_TTL_MS) {
               setData(parsed.payload);
               setError(null);
               return;
             }
           }
-        } catch {
-          // ignore cache read errors
         }
+      } catch {
+        // ignore cache read errors
       }
 
-      setIsLoading(true);
-      setError(null);
-      try {
+      const serializePlayers = (
+        entries: Array<{ player: Player; tier: SupportedYouthMatchTier }>
+      ) =>
+        entries.map(({ player, tier }) => ({
+          id: player.id,
+          name: player.name,
+          photoUrl: player.photoUrl,
+          clubName: getPlayerPlayingClubName(player),
+          league: player.league,
+          position: player.position,
+          age: player.age,
+          youthCategory: tier
+        }));
+
+      const fetchBatch = async (
+        entries: Array<{ player: Player; tier: SupportedYouthMatchTier }>,
+        refreshFlag: boolean
+      ): Promise<YouthMatchesApiResponse> => {
         const res = await fetch('/api/youth-matches', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             daysAhead: 7,
-            forceRefresh,
-            players: eligibleMaleYouthPlayers.map(({ player, tier }) => ({
-              id: player.id,
-              name: player.name,
-              photoUrl: player.photoUrl,
-              clubName: getPlayerPlayingClubName(player),
-              league: player.league,
-              position: player.position,
-              age: player.age,
-              youthCategory: tier
-            }))
+            forceRefresh: refreshFlag,
+            players: serializePlayers(entries)
           })
         });
-
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
+        return (await res.json()) as YouthMatchesApiResponse;
+      };
 
-        const payload = (await res.json()) as YouthMatchesApiResponse;
+      setIsLoading(true);
+      setError(null);
+      try {
+        let payload: YouthMatchesApiResponse;
+        try {
+          payload = await fetchBatch(eligibleMaleYouthPlayers, forceRefresh);
+        } catch (firstErr) {
+          // Brief backoff then split per tier (or retry once for single tier) to avoid 502 gateway timeouts
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          const byTier = new Map<
+            SupportedYouthMatchTier,
+            Array<{ player: Player; tier: SupportedYouthMatchTier }>
+          >();
+          for (const entry of eligibleMaleYouthPlayers) {
+            const list = byTier.get(entry.tier) || [];
+            list.push(entry);
+            byTier.set(entry.tier, list);
+          }
+
+          if (byTier.size > 1) {
+            const settled = await Promise.allSettled(
+              Array.from(byTier.values()).map((group) => fetchBatch(group, false))
+            );
+            const okPayloads = settled
+              .filter(
+                (r): r is PromiseFulfilledResult<YouthMatchesApiResponse> =>
+                  r.status === 'fulfilled'
+              )
+              .map((r) => r.value);
+
+            if (okPayloads.length === 0) {
+              throw firstErr;
+            }
+
+            const mergedMatchMap = new Map<string, YouthMatchTimelineItem>();
+            for (const part of okPayloads) {
+              for (const m of part.matches) {
+                mergedMatchMap.set(m.id, m);
+              }
+            }
+
+            payload = {
+              matches: Array.from(mergedMatchMap.values()).sort(
+                (a, b) => Date.parse(a.dateTime) - Date.parse(b.dateTime)
+              ),
+              coverage: okPayloads.flatMap((p) => p.coverage),
+              scannedLeaguesCount: okPayloads.reduce((s, p) => s + (p.scannedLeaguesCount || 0), 0),
+              relevantClubsCount: okPayloads.reduce((s, p) => s + (p.relevantClubsCount || 0), 0),
+              daysAhead: 7,
+              fetchedAt: new Date().toISOString()
+            };
+          } else {
+            payload = await fetchBatch(eligibleMaleYouthPlayers, false);
+          }
+        }
+
         setData(payload);
 
         try {
@@ -352,6 +416,9 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
         }
       } catch (err) {
         console.error('Failed to load JuniorLeague youth matches:', err);
+        if (staleCachedPayload) {
+          setData(staleCachedPayload);
+        }
         setError(
           isHe
             ? 'לא ניתן היה לטעון כרגע את לוח המשחקים מ-JuniorLeague. נסו לרענן בעוד רגע.'
@@ -458,10 +525,20 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
   }, [allMatches, selectedTier, selectedClub, searchQuery]);
 
   // Schedule Intelligence: Simultaneous Kickoff Overlaps (<=90m same day) & Same-Venue Doubleheaders
-  const { overlapMatchIds, doubleheaderMatchIds, agencyMatchupIds, overlapCount, doubleheaderCount } = useMemo(() => {
+  const {
+    overlapMatchIds,
+    doubleheaderMatchIds,
+    agencyMatchupIds,
+    overlappingMatchesById,
+    doubleheaderMatchesById,
+    overlapCount,
+    doubleheaderCount
+  } = useMemo(() => {
     const overlapSet = new Set<string>();
     const doubleheaderSet = new Set<string>();
     const matchupSet = new Set<string>();
+    const overlapMap = new Map<string, YouthMatchTimelineItem[]>();
+    const doubleheaderMap = new Map<string, YouthMatchTimelineItem[]>();
 
     const byDay = new Map<string, YouthMatchTimelineItem[]>();
     for (const m of matchesAfterAttributeFilters) {
@@ -483,24 +560,34 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
       for (let i = 0; i < timed.length; i++) {
         for (let j = i + 1; j < timed.length; j++) {
           if (Math.abs(timed[i].ts - timed[j].ts) <= OVERLAP_WINDOW_MS) {
-            overlapSet.add(timed[i].m.id);
-            overlapSet.add(timed[j].m.id);
+            const a = timed[i].m;
+            const b = timed[j].m;
+            overlapSet.add(a.id);
+            overlapSet.add(b.id);
+            overlapMap.set(a.id, [...(overlapMap.get(a.id) || []), b]);
+            overlapMap.set(b.id, [...(overlapMap.get(b.id) || []), a]);
           }
         }
       }
 
       // Detect same-venue doubleheaders
-      const byVenue = new Map<string, string[]>();
+      const byVenue = new Map<string, YouthMatchTimelineItem[]>();
       for (const m of dayMatches) {
         const vk = normalizeVenueKey(m.venue);
         if (!vk || vk.length < 3) continue;
         const arr = byVenue.get(vk) || [];
-        arr.push(m.id);
+        arr.push(m);
         byVenue.set(vk, arr);
       }
-      for (const ids of byVenue.values()) {
-        if (ids.length >= 2) {
-          ids.forEach((id) => doubleheaderSet.add(id));
+      for (const group of byVenue.values()) {
+        if (group.length >= 2) {
+          for (const m of group) {
+            doubleheaderSet.add(m.id);
+            doubleheaderMap.set(
+              m.id,
+              group.filter((other) => other.id !== m.id)
+            );
+          }
         }
       }
     }
@@ -509,6 +596,8 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
       overlapMatchIds: overlapSet,
       doubleheaderMatchIds: doubleheaderSet,
       agencyMatchupIds: matchupSet,
+      overlappingMatchesById: overlapMap,
+      doubleheaderMatchesById: doubleheaderMap,
       overlapCount: overlapSet.size,
       doubleheaderCount: doubleheaderSet.size
     };
@@ -542,6 +631,50 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
       return true;
     });
   }, [matchesAfterAttributeFilters, selectedDayKey, clashFilter, overlapMatchIds, doubleheaderMatchIds]);
+
+  // Keep selected match synced with visibleMatches
+  useEffect(() => {
+    if (visibleMatches.length === 0) {
+      if (selectedMatchId) setSelectedMatchId('');
+      return;
+    }
+    const stillVisible = visibleMatches.some((m) => m.id === selectedMatchId);
+    if (!stillVisible) {
+      setSelectedMatchId(visibleMatches[0].id);
+    }
+  }, [visibleMatches, selectedMatchId]);
+
+  const selectedMatchIndex = useMemo(() => {
+    if (visibleMatches.length === 0) return -1;
+    const idx = visibleMatches.findIndex((m) => m.id === selectedMatchId);
+    return idx >= 0 ? idx : 0;
+  }, [visibleMatches, selectedMatchId]);
+
+  const selectedMatch =
+    selectedMatchIndex >= 0 ? visibleMatches[selectedMatchIndex] || null : null;
+
+  const handlePreviousMatch = () => {
+    if (visibleMatches.length <= 1) return;
+    const prevIdx =
+      selectedMatchIndex <= 0 ? visibleMatches.length - 1 : selectedMatchIndex - 1;
+    setSelectedMatchId(visibleMatches[prevIdx].id);
+  };
+
+  const handleNextMatch = () => {
+    if (visibleMatches.length <= 1) return;
+    const nextIdx =
+      selectedMatchIndex >= visibleMatches.length - 1 ? 0 : selectedMatchIndex + 1;
+    setSelectedMatchId(visibleMatches[nextIdx].id);
+  };
+
+  const handleJumpToMatch = (matchId: string) => {
+    const inVisible = visibleMatches.some((m) => m.id === matchId);
+    if (!inVisible) {
+      setSelectedDayKey('ALL');
+      setClashFilter('all');
+    }
+    setSelectedMatchId(matchId);
+  };
 
   // Group visible matches chronologically by day
   const timelineGroups = useMemo(() => {
@@ -628,19 +761,26 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
     lines.push('');
 
     for (const group of timelineGroups) {
-      lines.push(`📅 *${group.label}*`);
+      const groupLines: string[] = [];
       for (const m of group.items) {
+        const activeMatchPlayers = m.players.filter((p) => {
+          const fullPlayer = playerById.get(p.playerId);
+          return !fullPlayer || isPlayerEligibleForMatchCenter(fullPlayer);
+        });
+        if (activeMatchPlayers.length === 0) continue;
+
         const timeStr = m.hasTime ? formatTimeHHMM(m.dateTime) : isHe ? 'שעה טרם נקבעה' : 'TBD';
         const compTag = m.competitionType === 'cup' ? `🏆 ${m.leagueName}` : m.leagueName;
-        const playerNames = m.players.map((p) => p.playerName).join(', ');
-        lines.push(`• *${timeStr}* | [${m.tier}] *${m.homeTeam}* vs *${m.awayTeam}*`);
-        lines.push(`  ${compTag}${m.venue ? ` · 📍 ${m.venue}` : ''}`);
-        lines.push(`  👤 ${playerNames}`);
-        if (m.venue) {
-          lines.push(`  🗺️ ${getGoogleMapsUrl(m.venue)}`);
-        }
+        const playerNames = activeMatchPlayers.map((p) => p.playerName).join(', ');
+        groupLines.push(`• *${timeStr}* | [${m.tier}] *${m.homeTeam}* vs *${m.awayTeam}*`);
+        groupLines.push(`  ${compTag}${m.venue ? ` · 📍 ${m.venue}` : ''}`);
+        groupLines.push(`  👤 ${playerNames}`);
       }
-      lines.push('');
+      if (groupLines.length > 0) {
+        lines.push(`📅 *${group.label}*`);
+        lines.push(...groupLines);
+        lines.push('');
+      }
     }
 
     try {
@@ -653,32 +793,66 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
   };
 
   return (
-    <div dir={isHe ? 'rtl' : 'ltr'} className="space-y-6 animate-in fade-in duration-200">
-      {/* Header Command Panel */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/85 dark:border-slate-800 p-5 sm:p-6 shadow-2xs space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/70 flex items-center justify-center text-emerald-700 dark:text-emerald-300 shrink-0">
-                <CalendarDays className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                  {isHe ? 'משחקי נוער · 7 ימים קרובים' : 'Youth Matches · Next 7 Days'}
-                </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {isHe
-                    ? 'ליגות וגביע המדינה מ-JuniorLeague.co.il עבור שחקני סגל הבנים (U14–U19) בלבד'
-                    : 'League & State Cup fixtures from JuniorLeague.co.il for your Male Roster clubs (U14–U19)'}
-                </p>
+    <div dir={isHe ? 'rtl' : 'ltr'} className="space-y-4 animate-in fade-in duration-200">
+      {/* Compact Command Header & Unified Filter Rail */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/85 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-4">
+        {/* Top Row: Title + Unboxed Inline Stats + Mode Switcher + Actions */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                {isHe ? 'מרכז משחקי נוער · 7 ימים' : 'Youth Match Center'}
+              </h1>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
+                <span>
+                  <strong className="text-slate-900 dark:text-white font-bold">
+                    {matchesAfterAttributeFilters.length}
+                  </strong>{' '}
+                  {isHe ? 'משחקים' : 'fixtures'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  <strong className="text-emerald-700 dark:text-emerald-400 font-bold">
+                    {uniquePlayersInMatches}/{eligibleMaleYouthPlayers.length}
+                  </strong>{' '}
+                  {isHe ? 'שחקנים פעילים' : 'players'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  <strong className="text-slate-900 dark:text-white font-bold">
+                    {relevantClubOptions.length}
+                  </strong>{' '}
+                  {isHe ? 'מועדונים' : 'clubs'}
+                </span>
+                {cupMatchesCount > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-amber-600 dark:text-amber-400 font-bold inline-flex items-center gap-1">
+                      <Trophy className="w-3 h-3" />
+                      {cupMatchesCount} {isHe ? 'גביע' : 'cup'}
+                    </span>
+                  </>
+                )}
+                {nextFixture && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {isHe ? 'הבא:' : 'Next:'}{' '}
+                      <strong className="text-slate-900 dark:text-white">
+                        {nextFixture.hasTime ? formatTimeHHMM(nextFixture.dateTime) : 'TBD'}
+                      </strong>{' '}
+                      ({getRelativeCountdown(nextFixture.dateTime, nextFixture.hasTime, isHe).label})
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {data?.fetchedAt && (
-              <span className="text-[11px] font-mono-tabular text-slate-400 dark:text-slate-500 hidden xl:inline me-1">
-                {isHe ? 'עודכן:' : 'Synced:'}{' '}
+              <span className="text-[11px] font-mono-tabular text-slate-400 dark:text-slate-500 hidden 2xl:inline me-1">
+                {isHe ? 'סונכרן' : 'Synced'}{' '}
                 {new Date(data.fetchedAt).toLocaleTimeString([], {
                   hour: '2-digit',
                   minute: '2-digit',
@@ -687,12 +861,24 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
               </span>
             )}
 
-            {/* Switchable Timeline / Schedule Board Toggle */}
+            {/* Switchable Split Scout / Timeline / Board Toggle */}
             <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
               <button
                 type="button"
+                onClick={() => setViewMode('split')}
+                className={`h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  viewMode === 'split'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <PanelRight className="w-3.5 h-3.5" />
+                <span>{isHe ? 'סקאוטינג מפוצל' : 'Split Scout'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setViewMode('timeline')}
-                className={`h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                className={`h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                   viewMode === 'timeline'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -704,7 +890,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewMode('board')}
-                className={`h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                className={`h-8 px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                   viewMode === 'board'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -720,7 +906,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
               type="button"
               onClick={handleCopyWeekendBrief}
               disabled={visibleMatches.length === 0}
-              className="h-9 px-3.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors inline-flex items-center gap-1.5 disabled:opacity-40"
+              className="h-9 px-3.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors inline-flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap shrink-0"
             >
               {copiedBrief ? (
                 <>
@@ -742,7 +928,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
               type="button"
               onClick={() => loadMatches(true)}
               disabled={isLoading}
-              className="h-9 px-3.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold hover:opacity-90 transition-opacity inline-flex items-center gap-2 disabled:opacity-50"
+              className="h-9 px-3.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold hover:opacity-90 transition-opacity inline-flex items-center gap-2 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
               <span>{isLoading ? (isHe ? 'מסנכרן...' : 'Syncing...') : isHe ? 'רענן' : 'Refresh'}</span>
@@ -750,78 +936,9 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
           </div>
         </div>
 
-        {/* Summary KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-          <div className="rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 px-3.5 py-3">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              {isHe ? 'משחקים ב-7 ימים' : 'Fixtures (Next 7d)'}
-            </div>
-            <div className="flex items-baseline gap-2 mt-0.5">
-              <span className="text-xl font-extrabold font-mono-tabular text-slate-900 dark:text-white">
-                {matchesAfterAttributeFilters.length}
-              </span>
-              {cupMatchesCount > 0 && (
-                <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 inline-flex items-center gap-1">
-                  <Trophy className="w-3 h-3" />
-                  {cupMatchesCount} {isHe ? 'גביע' : 'Cup'}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 px-3.5 py-3">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              {isHe ? 'שחקנים עם משחק' : 'Players Scheduled'}
-            </div>
-            <div className="text-xl font-extrabold font-mono-tabular text-emerald-700 dark:text-emerald-400 mt-0.5">
-              {uniquePlayersInMatches}
-              <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 ms-1">
-                / {eligibleMaleYouthPlayers.length}
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 px-3.5 py-3">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              {isHe ? 'מועדונים במעקב' : 'Relevant Clubs'}
-            </div>
-            <div className="text-xl font-extrabold font-mono-tabular text-slate-900 dark:text-white mt-0.5">
-              {relevantClubOptions.length}
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 px-3.5 py-3 min-w-0">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              {isHe ? 'המשחק הקרוב ביותר' : 'Next Kickoff'}
-            </div>
-            {nextFixture ? (
-              <div className="mt-0.5 flex items-baseline gap-2 min-w-0">
-                <span className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                  {nextFixture.hasTime ? formatTimeHHMM(nextFixture.dateTime) : 'TBD'} ·{' '}
-                  {getRelativeCountdown(nextFixture.dateTime, nextFixture.hasTime, isHe).label}
-                </span>
-              </div>
-            ) : (
-              <div className="text-sm font-semibold text-slate-400 dark:text-slate-500 mt-1">—</div>
-            )}
-          </div>
-        </div>
-
-        {/* 7-Day Visual Calendar Strip */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            <span>{isHe ? 'ציר ימים (7 ימים קרובים)' : '7-Day Schedule Strip'}</span>
-            {selectedDayKey !== 'ALL' && (
-              <button
-                type="button"
-                onClick={() => setSelectedDayKey('ALL')}
-                className="text-emerald-700 dark:text-emerald-400 hover:underline font-bold"
-              >
-                {isHe ? 'הצג את כל 7 הימים' : 'Show all 7 days'}
-              </button>
-            )}
-          </div>
-          <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+        {/* Compact 7-Day Pill Strip */}
+        <div className="flex items-center gap-2">
+          <div className="grid grid-cols-7 gap-1.5 flex-1">
             {upcomingSevenDays.map((day, idx) => {
               const count = countsByDayKey.get(day.key) || 0;
               const isSelected = selectedDayKey === day.key;
@@ -830,74 +947,131 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
                   key={day.key}
                   type="button"
                   onClick={() => setSelectedDayKey((prev) => (prev === day.key ? 'ALL' : day.key))}
-                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border text-center transition-all ${
+                  className={`flex flex-col sm:flex-row sm:items-center sm:justify-between py-1.5 px-2 sm:px-2.5 rounded-xl border text-center sm:text-start transition-all ${
                     isSelected
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-2xs'
                       : count > 0
-                      ? 'bg-white dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 hover:border-emerald-400 dark:hover:border-emerald-600 text-slate-900 dark:text-white'
-                      : 'bg-slate-50/70 dark:bg-slate-900/40 border-slate-200/70 dark:border-slate-800/70 text-slate-400 dark:text-slate-500 hover:border-slate-300'
+                      ? 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 text-slate-900 dark:text-white'
+                      : 'bg-slate-50/60 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800/60 text-slate-400 dark:text-slate-500 hover:border-slate-300'
                   }`}
                 >
+                  <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-1 min-w-0">
+                    <span
+                      className={`text-[10px] font-semibold ${
+                        isSelected
+                          ? 'text-slate-300 dark:text-slate-600'
+                          : idx === 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : ''
+                      }`}
+                    >
+                      {idx === 0 ? (isHe ? 'היום' : 'Today') : day.weekdayShort}
+                    </span>
+                    <span className="text-xs sm:text-sm font-extrabold font-mono-tabular leading-tight">
+                      {day.dayNum}
+                    </span>
+                  </div>
                   <span
-                    className={`text-[10px] font-semibold uppercase ${
-                      isSelected ? 'text-emerald-100' : idx === 0 ? 'text-emerald-600 dark:text-emerald-400' : ''
+                    className={`text-[10px] font-bold font-mono-tabular mt-0.5 sm:mt-0 ${
+                      isSelected
+                        ? 'text-gold-300 dark:text-emerald-700'
+                        : count > 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-300 dark:text-slate-600'
                     }`}
                   >
-                    {idx === 0 ? (isHe ? 'היום' : 'Today') : day.weekdayShort}
-                  </span>
-                  <span className="text-sm sm:text-base font-extrabold font-mono-tabular leading-tight mt-0.5">
-                    {day.dayNum}
-                  </span>
-                  <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold font-mono-tabular">
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        isSelected
-                          ? 'bg-white'
-                          : count > 0
-                          ? 'bg-emerald-500'
-                          : 'bg-slate-300 dark:bg-slate-700'
-                      }`}
-                    />
-                    <span>{count}</span>
+                    {count}
                   </span>
                 </button>
               );
             })}
           </div>
-        </div>
-
-        {/* Tier Tabs + Club Filter + Search */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1 border-t border-slate-200/75 dark:border-slate-800">
-          {/* Segmented Age Tier Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          {selectedDayKey !== 'ALL' && (
             <button
               type="button"
-              onClick={() => setSelectedTier('ALL')}
-              className={`h-8 px-3 rounded-lg text-xs font-bold transition-colors border ${
-                selectedTier === 'ALL'
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
-                  : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
+              onClick={() => setSelectedDayKey('ALL')}
+              className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
             >
-              {isHe ? `הכל (${allMatches.length})` : `All (${allMatches.length})`}
+              {isHe ? 'כל הימים' : 'All 7d'}
             </button>
-            {SUPPORTED_TIERS.map((tier) => (
+          )}
+        </div>
+
+        {/* Unified Tier Tabs + Clash Quick Toggles + Club Filter + Search */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/75 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Segmented Age Tier Tabs */}
+            <div className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
               <button
-                key={tier}
                 type="button"
-                onClick={() => setSelectedTier(tier)}
-                className={`h-8 px-3 rounded-lg text-xs font-bold transition-colors border font-mono-tabular ${
-                  selectedTier === tier
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                onClick={() => setSelectedTier('ALL')}
+                className={`h-7 px-2.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  selectedTier === 'ALL'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                {tier} ({countsByTier[tier] || 0})
+                {isHe ? `הכל (${allMatches.length})` : `All (${allMatches.length})`}
               </button>
-            ))}
+              {SUPPORTED_TIERS.map((tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  onClick={() => setSelectedTier(tier)}
+                  className={`h-7 px-2.5 rounded-lg text-xs font-bold font-mono-tabular transition-colors whitespace-nowrap shrink-0 ${
+                    selectedTier === tier
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {tier} ({countsByTier[tier] || 0})
+                </button>
+              ))}
+            </div>
+
+            {/* Inline Overlap / Doubleheader Filter Buttons */}
+            {overlapCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setClashFilter((prev) => (prev === 'overlaps' ? 'all' : 'overlaps'))}
+                className={`h-8 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  clashFilter === 'overlaps'
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-amber-50/80 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60 hover:bg-amber-100'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>{isHe ? `חפיפות (${overlapCount})` : `Overlaps (${overlapCount})`}</span>
+              </button>
+            )}
+
+            {doubleheaderCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setClashFilter((prev) => (prev === 'doubleheaders' ? 'all' : 'doubleheaders'))
+                }
+                className={`h-8 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  clashFilter === 'doubleheaders'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-blue-50/80 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800/60 hover:bg-blue-100'
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>
+                  {isHe ? `דאבל במגרש (${doubleheaderCount})` : `Doubleheaders (${doubleheaderCount})`}
+                </span>
+              </button>
+            )}
+
+            {agencyMatchupIds.size > 0 && (
+              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 px-1.5 whitespace-nowrap">
+                · {isHe ? `${agencyMatchupIds.size} דרבי סוכנות` : `${agencyMatchupIds.size} Agency vs Agency`}
+              </span>
+            )}
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             {/* Club Filter */}
             <select
               value={selectedClub}
@@ -906,7 +1080,9 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
               className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
               <option value="ALL">
-                {isHe ? `כל המועדונים (${relevantClubOptions.length})` : `All Roster Clubs (${relevantClubOptions.length})`}
+                {isHe
+                  ? `כל המועדונים (${relevantClubOptions.length})`
+                  : `All Roster Clubs (${relevantClubOptions.length})`}
               </option>
               {relevantClubOptions.map((club) => (
                 <option key={club} value={club}>
@@ -935,73 +1111,6 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Kickoff Clash & Same-Venue Intelligence Strip */}
-      {(overlapCount > 0 || doubleheaderCount > 0 || agencyMatchupIds.size > 0) && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/85 dark:border-slate-800 px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <span className="font-extrabold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>{isHe ? 'ניתוח לו"ז ותנועה:' : 'Schedule Intelligence:'}</span>
-            </span>
-
-            {overlapCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setClashFilter((prev) => (prev === 'overlaps' ? 'all' : 'overlaps'))}
-                className={`px-2.5 py-1 rounded-lg border font-bold inline-flex items-center gap-1.5 transition-colors ${
-                  clashFilter === 'overlaps'
-                    ? 'bg-amber-600 text-white border-amber-600'
-                    : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-950'
-                }`}
-              >
-                <AlertTriangle className="w-3 h-3" />
-                <span>
-                  {isHe ? `${overlapCount} משחקים בחפיפת שעות` : `${overlapCount} Kickoff Overlaps`}
-                </span>
-              </button>
-            )}
-
-            {doubleheaderCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setClashFilter((prev) => (prev === 'doubleheaders' ? 'all' : 'doubleheaders'))}
-                className={`px-2.5 py-1 rounded-lg border font-bold inline-flex items-center gap-1.5 transition-colors ${
-                  clashFilter === 'doubleheaders'
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800/60 hover:bg-blue-100 dark:hover:bg-blue-950'
-                }`}
-              >
-                <MapPin className="w-3 h-3" />
-                <span>
-                  {isHe ? `${doubleheaderCount} באותו מתחם מגרשים` : `${doubleheaderCount} Same-Venue Doubleheaders`}
-                </span>
-              </button>
-            )}
-
-            {agencyMatchupIds.size > 0 && (
-              <span className="px-2.5 py-1 rounded-lg border bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60 font-bold inline-flex items-center gap-1.5">
-                <Users className="w-3 h-3" />
-                <span>
-                  {isHe
-                    ? `${agencyMatchupIds.size} מפגשים בין שחקני הסוכנות`
-                    : `${agencyMatchupIds.size} Agency Matchup`}
-                </span>
-              </span>
-            )}
-          </div>
-
-          {clashFilter !== 'all' && (
-            <button
-              type="button"
-              onClick={() => setClashFilter('all')}
-              className="text-xs font-bold text-slate-600 dark:text-slate-300 hover:underline"
-            >
-              {isHe ? 'נקה סינון' : 'Show all fixtures'}
-            </button>
-          )}
-        </div>
-      )}
 
       {/* Error Notice */}
       {error && (
@@ -1068,8 +1177,292 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
               : 'There may be a league break this week, or a player club name may need adjustment.'}
           </p>
         </div>
+      ) : viewMode === 'split' ? (
+        /* OPTION 2: Split Chronological Match Feed + Docked Match Scout Briefing */
+        <>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left Column: Chronological Match Feed Grouped by Day */}
+            <div className="lg:col-span-7 space-y-5">
+              {timelineGroups.map((group) => (
+                <section key={group.dateKey} className="space-y-2">
+                  {/* Clean Day Section Divider */}
+                  <div className="flex items-center justify-between gap-3 px-1">
+                    <div className="flex items-center gap-2">
+                      <h2
+                        className={`text-xs font-extrabold ${
+                          group.isToday
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {group.label}
+                      </h2>
+                    </div>
+                    <div className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800" />
+                    <span className="text-[11px] font-bold font-mono-tabular text-slate-400 dark:text-slate-500">
+                      {group.items.length}{' '}
+                      {isHe
+                        ? group.items.length === 1
+                          ? 'משחק'
+                          : 'משחקים'
+                        : group.items.length === 1
+                        ? 'match'
+                        : 'matches'}
+                    </span>
+                  </div>
+
+                  {/* Crisp Match Feed Rows */}
+                  <div className="space-y-2">
+                    {group.items.map((match) => {
+                      const isSelected = selectedMatch?.id === match.id;
+                      const countdown = getRelativeCountdown(match.dateTime, match.hasTime, isHe);
+                      const homeIsOurs = match.agencySides.includes('home');
+                      const awayIsOurs = match.agencySides.includes('away');
+                      const isCup = match.competitionType === 'cup';
+                      const isOverlap = overlapMatchIds.has(match.id);
+                      const isDoubleheader = doubleheaderMatchIds.has(match.id);
+                      const isAgencyMatchup = agencyMatchupIds.has(match.id);
+                      const visibleAvatars = match.players.slice(0, 3);
+                      const extraAvatars = match.players.length - visibleAvatars.length;
+
+                      return (
+                        <button
+                          key={match.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedMatchId(match.id);
+                            setIsMobileBriefingOpen(true);
+                          }}
+                          className={`w-full text-start rounded-2xl border p-3.5 sm:px-4 transition-all flex items-center justify-between gap-3 ${
+                            isSelected
+                              ? 'bg-white dark:bg-slate-900 border-slate-900 dark:border-gold-400 ring-1 ring-slate-900 dark:ring-gold-400 shadow-sm'
+                              : 'bg-white dark:bg-slate-900 border-slate-200/85 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/50 dark:hover:bg-slate-800/40'
+                          }`}
+                        >
+                          {/* Kickoff Time + Countdown */}
+                          <div className="w-14 sm:w-16 shrink-0 flex flex-col items-center justify-center border-e border-slate-100 dark:border-slate-800 pe-3">
+                            <span className="text-sm font-extrabold font-mono-tabular text-slate-900 dark:text-white">
+                              {match.hasTime ? formatTimeHHMM(match.dateTime) : 'TBD'}
+                            </span>
+                            {countdown.label && (
+                              <span
+                                className={`mt-0.5 text-[10px] font-bold font-mono-tabular leading-tight ${
+                                  countdown.isLive
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : countdown.isUrgent
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-slate-400 dark:text-slate-500'
+                                }`}
+                              >
+                                {countdown.label}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Matchup & Quiet Venue/League Line */}
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`px-1.5 py-0.2 rounded border text-[10px] font-extrabold font-mono-tabular shrink-0 ${getTierAccentClasses(
+                                  match.tier
+                                )}`}
+                              >
+                                {match.tier}
+                              </span>
+
+                              <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                                <ClubShield
+                                  teamName={match.homeTeam}
+                                  logoUrl={match.homeTeamLogoUrl}
+                                  highlighted={homeIsOurs}
+                                  size="sm"
+                                />
+                                <span
+                                  className={`text-xs sm:text-sm truncate max-w-[140px] sm:max-w-[180px] ${
+                                    homeIsOurs
+                                      ? 'font-extrabold text-emerald-800 dark:text-emerald-300'
+                                      : 'font-semibold text-slate-700 dark:text-slate-200'
+                                  }`}
+                                >
+                                  {match.homeTeam}
+                                </span>
+                                <span className="text-[11px] font-bold text-slate-400">
+                                  {match.homeScore !== null && match.awayScore !== null
+                                    ? `${match.homeScore}-${match.awayScore}`
+                                    : 'vs'}
+                                </span>
+                                <ClubShield
+                                  teamName={match.awayTeam}
+                                  logoUrl={match.awayTeamLogoUrl}
+                                  highlighted={awayIsOurs}
+                                  size="sm"
+                                />
+                                <span
+                                  className={`text-xs sm:text-sm truncate max-w-[140px] sm:max-w-[180px] ${
+                                    awayIsOurs
+                                      ? 'font-extrabold text-emerald-800 dark:text-emerald-300'
+                                      : 'font-semibold text-slate-700 dark:text-slate-200'
+                                  }`}
+                                >
+                                  {match.awayTeam}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Unboxed League · Venue · Active Players Metadata */}
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 min-w-0">
+                              {isCup && <Trophy className="w-3 h-3 text-amber-500 shrink-0" />}
+                              <span className="truncate max-w-[150px]">{match.leagueName}</span>
+                              {match.venue && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="truncate max-w-[160px] text-slate-600 dark:text-slate-300">
+                                    {match.venue}
+                                  </span>
+                                </>
+                              )}
+                              <span className="hidden sm:inline" aria-hidden="true">
+                                ·
+                              </span>
+                              <span className="hidden sm:inline truncate font-medium text-slate-700 dark:text-slate-200">
+                                {match.players.map((p) => p.playerName).join(', ')}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Overlapping Player Avatars + Intelligence Flags */}
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="hidden sm:flex items-center gap-1">
+                              {isOverlap && (
+                                <span
+                                  title={isHe ? 'חפיפת שעות' : 'Kickoff overlap'}
+                                  className="p-1 rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400"
+                                >
+                                  <AlertTriangle className="w-3 h-3" />
+                                </span>
+                              )}
+                              {isDoubleheader && (
+                                <span
+                                  title={isHe ? 'דאבל במגרש' : 'Same venue'}
+                                  className="p-1 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400"
+                                >
+                                  <MapPin className="w-3 h-3" />
+                                </span>
+                              )}
+                              {isAgencyMatchup && (
+                                <span
+                                  title={isHe ? 'דרבי סוכנות' : 'Agency matchup'}
+                                  className="p-1 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400"
+                                >
+                                  <Users className="w-3 h-3" />
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Avatar Stack */}
+                            <div className="flex items-center -space-x-2 rtl:space-x-reverse">
+                              {visibleAvatars.map((participant) =>
+                                participant.photoUrl ? (
+                                  <img
+                                    key={participant.playerId}
+                                    src={participant.photoUrl}
+                                    alt={participant.playerName}
+                                    title={participant.playerName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-7 h-7 rounded-full object-cover ring-2 ring-white dark:ring-slate-900 bg-slate-200 dark:bg-slate-700"
+                                  />
+                                ) : (
+                                  <div
+                                    key={participant.playerId}
+                                    title={participant.playerName}
+                                    className="w-7 h-7 rounded-full ring-2 ring-white dark:ring-slate-900 bg-slate-900 dark:bg-slate-700 text-white text-[10px] font-bold flex items-center justify-center"
+                                  >
+                                    {getInitials(participant.playerName)}
+                                  </div>
+                                )
+                              )}
+                              {extraAvatars > 0 && (
+                                <div className="w-7 h-7 rounded-full ring-2 ring-white dark:ring-slate-900 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[10px] font-bold font-mono-tabular flex items-center justify-center">
+                                  +{extraAvatars}
+                                </div>
+                              )}
+                            </div>
+
+                            <ChevronRight
+                              className={`w-4 h-4 rtl:rotate-180 transition-colors ${
+                                isSelected
+                                  ? 'text-slate-900 dark:text-gold-400'
+                                  : 'text-slate-300 dark:text-slate-600'
+                              }`}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+
+            {/* Right Column: Docked Match Scout Briefing Panel (Desktop lg+) */}
+            <div className="hidden lg:block lg:col-span-5 lg:sticky lg:top-20">
+              <MatchScoutBriefing
+                match={selectedMatch}
+                currentIndex={selectedMatchIndex}
+                totalCount={visibleMatches.length}
+                onPrevious={handlePreviousMatch}
+                onNext={handleNextMatch}
+                playerById={playerById}
+                onSelectPlayer={onSelectPlayer}
+                isOverlap={selectedMatch ? overlapMatchIds.has(selectedMatch.id) : false}
+                isDoubleheader={selectedMatch ? doubleheaderMatchIds.has(selectedMatch.id) : false}
+                isAgencyMatchup={selectedMatch ? agencyMatchupIds.has(selectedMatch.id) : false}
+                overlappingMatches={
+                  selectedMatch ? overlappingMatchesById.get(selectedMatch.id) || [] : []
+                }
+                doubleheaderMatches={
+                  selectedMatch ? doubleheaderMatchesById.get(selectedMatch.id) || [] : []
+                }
+                onJumpToMatch={handleJumpToMatch}
+                language={language}
+              />
+            </div>
+          </div>
+
+          {/* Mobile / Tablet Slide-Over Match Briefing Drawer (< lg) */}
+          {isMobileBriefingOpen && selectedMatch && (
+            <div className="fixed inset-0 z-50 lg:hidden flex justify-end rtl:justify-start bg-slate-950/70 backdrop-blur-xs">
+              <div
+                className="flex-1"
+                onClick={() => setIsMobileBriefingOpen(false)}
+              />
+              <div className="w-full max-w-md h-full overflow-y-auto bg-white dark:bg-slate-900 p-3 shadow-2xl">
+                <MatchScoutBriefing
+                  match={selectedMatch}
+                  currentIndex={selectedMatchIndex}
+                  totalCount={visibleMatches.length}
+                  onPrevious={handlePreviousMatch}
+                  onNext={handleNextMatch}
+                  playerById={playerById}
+                  onSelectPlayer={(player, rt) => {
+                    setIsMobileBriefingOpen(false);
+                    onSelectPlayer(player, rt);
+                  }}
+                  isOverlap={overlapMatchIds.has(selectedMatch.id)}
+                  isDoubleheader={doubleheaderMatchIds.has(selectedMatch.id)}
+                  isAgencyMatchup={agencyMatchupIds.has(selectedMatch.id)}
+                  overlappingMatches={overlappingMatchesById.get(selectedMatch.id) || []}
+                  doubleheaderMatches={doubleheaderMatchesById.get(selectedMatch.id) || []}
+                  onJumpToMatch={handleJumpToMatch}
+                  onCloseMobileDrawer={() => setIsMobileBriefingOpen(false)}
+                  language={language}
+                />
+              </div>
+            </div>
+          )}
+        </>
       ) : viewMode === 'board' ? (
-        /* OPTION 3: Weekend / Day-by-Day Hour-Ordered Schedule Board */
+        /* Weekend / Day-by-Day Hour-Ordered Schedule Board */
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
           {timelineGroups.map((group) => (
             <div
@@ -1085,7 +1478,6 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  {group.isToday && <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />}
                   <span className="text-xs font-extrabold truncate">{group.label}</span>
                 </div>
                 <span

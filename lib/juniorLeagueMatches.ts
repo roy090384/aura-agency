@@ -332,7 +332,28 @@ function getLeaguePreferenceBoost(playerLeague: string | undefined, jlLeagueName
   return score;
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 9000): Promise<T | null> {
+async function runWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+
+  async function consume() {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      results[idx] = await worker(items[idx]);
+    }
+  }
+
+  await Promise.all(Array.from({ length: workerCount }, () => consume()));
+  return results;
+}
+
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 6000): Promise<T | null> {
   try {
     const res = await fetch(url, {
       headers: {
@@ -355,7 +376,7 @@ async function getLeaguesIndex(forceRefresh = false): Promise<Record<string, Jun
 
   const data = await fetchJsonWithTimeout<{ leagues?: Record<string, JuniorLeagueSummaryItem[]> }>(
     `${JL_API_BASE}/api/public/leagues`,
-    10000
+    6500
   );
 
   if (data?.leagues && typeof data.leagues === 'object') {
@@ -374,21 +395,26 @@ async function getLeagueMatches(
   forceRefresh = false
 ): Promise<{ leagueName: string; matches: JuniorLeagueApiMatch[] }> {
   const key = leagueName.trim();
-  if (!forceRefresh) {
-    const hit = leagueMatchesCache.get(key);
-    if (hit && hit.expiresAt > Date.now()) {
-      return { leagueName: hit.leagueName, matches: hit.matches };
-    }
+  const cachedHit = leagueMatchesCache.get(key);
+  if (!forceRefresh && cachedHit && cachedHit.expiresAt > Date.now()) {
+    return { leagueName: cachedHit.leagueName, matches: cachedHit.matches };
   }
 
   const encoded = encodeURIComponent(key);
   const data = await fetchJsonWithTimeout<{
     league?: { name?: string };
     matches?: JuniorLeagueApiMatch[];
-  }>(`${JL_API_BASE}/api/public/leagues/${encoded}/matches`, 10000);
+  }>(`${JL_API_BASE}/api/public/leagues/${encoded}/matches`, 6000);
+
+  if (!data) {
+    if (cachedHit) {
+      return { leagueName: cachedHit.leagueName, matches: cachedHit.matches };
+    }
+    return { leagueName: key, matches: [] };
+  }
 
   const resolvedName = data?.league?.name || key;
-  const matches = Array.isArray(data?.matches) ? data!.matches : [];
+  const matches = Array.isArray(data?.matches) ? data.matches : [];
 
   if (data) {
     leagueMatchesCache.set(key, {
@@ -408,7 +434,7 @@ async function getCupsIndex(forceRefresh = false): Promise<JuniorLeagueCupItem[]
 
   const data = await fetchJsonWithTimeout<{ cups?: JuniorLeagueCupItem[] }>(
     `${JL_API_BASE}/api/public/cups`,
-    10000
+    6500
   );
 
   if (Array.isArray(data?.cups)) {
@@ -427,29 +453,32 @@ async function getCupMatches(
   forceRefresh = false
 ): Promise<{ cupName: string; matches: JuniorLeagueApiMatch[] }> {
   const key = cupName.trim();
-  if (!forceRefresh) {
-    const hit = cupMatchesCache.get(key);
-    if (hit && hit.expiresAt > Date.now()) {
-      return { cupName: hit.cupName, matches: hit.matches };
-    }
+  const cachedHit = cupMatchesCache.get(key);
+  if (!forceRefresh && cachedHit && cachedHit.expiresAt > Date.now()) {
+    return { cupName: cachedHit.cupName, matches: cachedHit.matches };
   }
 
   const encoded = encodeURIComponent(key);
   const data = await fetchJsonWithTimeout<{
     cup?: { name?: string };
     matches?: JuniorLeagueApiMatch[];
-  }>(`${JL_API_BASE}/api/public/cups/${encoded}/matches`, 10000);
+  }>(`${JL_API_BASE}/api/public/cups/${encoded}/matches`, 6000);
+
+  if (!data) {
+    if (cachedHit) {
+      return { cupName: cachedHit.cupName, matches: cachedHit.matches };
+    }
+    return { cupName: key, matches: [] };
+  }
 
   const resolvedName = data?.cup?.name || key;
-  const matches = Array.isArray(data?.matches) ? data!.matches : [];
+  const matches = Array.isArray(data?.matches) ? data.matches : [];
 
-  if (data) {
-    cupMatchesCache.set(key, {
-      expiresAt: Date.now() + MATCHES_CACHE_TTL_MS,
-      cupName: resolvedName,
-      matches,
-    });
-  }
+  cupMatchesCache.set(key, {
+    expiresAt: Date.now() + MATCHES_CACHE_TTL_MS,
+    cupName: resolvedName,
+    matches,
+  });
 
   return { cupName: resolvedName, matches };
 }
@@ -538,7 +567,7 @@ export async function fetchYouthMatchesFromJuniorLeague(
     }
   }
 
-  // Fetch leagues & cups with modest concurrency
+  // Fetch leagues & cups via concurrent worker pool (eliminates lock-step stalls)
   const competitionDataMap = new Map<
     string,
     {
@@ -549,34 +578,30 @@ export async function fetchYouthMatchesFromJuniorLeague(
       matches: JuniorLeagueApiMatch[];
     }
   >();
-  const CONCURRENCY = 6;
-  for (let i = 0; i < competitionsToFetch.length; i += CONCURRENCY) {
-    const batch = competitionsToFetch.slice(i, i + CONCURRENCY);
-    const settled = await Promise.all(
-      batch.map(async (entry) => {
-        if (entry.competitionType === 'cup') {
-          const res = await getCupMatches(entry.competitionName, forceRefresh);
-          return {
-            tier: entry.tier,
-            competitionType: 'cup' as const,
-            ageGroupHe: entry.ageGroupHe,
-            leagueName: res.cupName,
-            matches: res.matches,
-          };
-        }
-        const res = await getLeagueMatches(entry.competitionName, forceRefresh);
-        return {
-          tier: entry.tier,
-          competitionType: 'league' as const,
-          ageGroupHe: entry.ageGroupHe,
-          leagueName: res.leagueName,
-          matches: res.matches,
-        };
-      })
-    );
-    for (const row of settled) {
-      competitionDataMap.set(`${row.tier}::${row.competitionType}::${row.leagueName}`, row);
+
+  const fetchedRows = await runWithConcurrency(competitionsToFetch, 16, async (entry) => {
+    if (entry.competitionType === 'cup') {
+      const res = await getCupMatches(entry.competitionName, forceRefresh);
+      return {
+        tier: entry.tier,
+        competitionType: 'cup' as const,
+        ageGroupHe: entry.ageGroupHe,
+        leagueName: res.cupName,
+        matches: res.matches,
+      };
     }
+    const res = await getLeagueMatches(entry.competitionName, forceRefresh);
+    return {
+      tier: entry.tier,
+      competitionType: 'league' as const,
+      ageGroupHe: entry.ageGroupHe,
+      leagueName: res.leagueName,
+      matches: res.matches,
+    };
+  });
+
+  for (const row of fetchedRows) {
+    competitionDataMap.set(`${row.tier}::${row.competitionType}::${row.leagueName}`, row);
   }
 
   const nowMs = Date.now();
@@ -816,7 +841,7 @@ async function resolveTeamLogoUrl(teamName: string): Promise<string | undefined>
       countryId?: number;
       imageVersion?: number;
     }>;
-  }>(`https://webws.365scores.com/web/search/?query=${encodeURIComponent(query)}&langId=2`, 3500);
+  }>(`https://webws.365scores.com/web/search/?query=${encodeURIComponent(query)}&langId=2`, 2200);
 
   const candidates = (data?.competitors || []).filter(
     (c) =>
@@ -843,7 +868,7 @@ async function resolveTeamLogoUrl(teamName: string): Promise<string | undefined>
     try {
       const headRes = await fetch(candidateUrl, {
         method: 'HEAD',
-        signal: AbortSignal.timeout(2500),
+        signal: AbortSignal.timeout(1500),
       });
       if (headRes.ok) {
         resolvedUrl = candidateUrl;
@@ -880,14 +905,16 @@ async function enrichMatchesWithClubLogos(matches: YouthMatchTimelineItem[]): Pr
     }
   }
 
-  // Dynamically resolve remaining clubs in modest batches
-  const BATCH_SIZE = 6;
-  for (let i = 0; i < unresolved.length; i += BATCH_SIZE) {
-    const batch = unresolved.slice(i, i + BATCH_SIZE);
-    const settled = await Promise.all(batch.map((t) => resolveTeamLogoUrl(t)));
-    batch.forEach((t, idx) => {
-      logoMap.set(t, settled[idx]);
+  // Dynamically resolve remaining clubs in parallel with an overall 2500ms budget so logos never stall fixtures
+  if (unresolved.length > 0) {
+    const resolveAll = runWithConcurrency(unresolved, 10, async (team) => {
+      const url = await resolveTeamLogoUrl(team);
+      logoMap.set(team, url);
     });
+    await Promise.race([
+      resolveAll,
+      new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+    ]);
   }
 
   for (const m of matches) {
