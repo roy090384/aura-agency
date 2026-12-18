@@ -31,7 +31,7 @@ import { TRANSLATIONS } from './translations/translations';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
 import { DashboardView } from './components/DashboardView';
-import { PlayerListView } from './components/PlayerListView';
+import { PlayerListView, RosterDivision } from './components/PlayerListView';
 import { InTalkWithView } from './components/InTalkWithView';
 import { AlertsHubView } from './components/AlertsHubView';
 import { AgentSettingsView } from './components/AgentSettingsView';
@@ -227,6 +227,7 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
+  const [rosterDivision, setRosterDivision] = useState<RosterDivision>('female');
   const [inTalkSubTab, setInTalkSubTab] = useState<'candidates' | 'foreign'>('candidates');
   const [alertsSubTab, setAlertsSubTab] = useState<'contracts' | 'birthdays'>('contracts');
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
@@ -361,12 +362,15 @@ export default function App() {
       | 'multiple_players'
       | 'single_male_player'
       | 'multiple_male_players'
+      | 'multiple_mixed_players'
       | 'single_prospect'
       | 'single_foreign_prospect'
       | 'single_tracked'
       | 'multiple_tracked';
     player?: Player;
     playerIds?: string[];
+    femaleIds?: string[];
+    maleIds?: string[];
     prospect?: TalkProspect;
     foreignProspect?: ForeignProspect;
     trackedPlayer?: TrackedPlayer;
@@ -433,7 +437,7 @@ export default function App() {
     }
   }, [currency]);
 
-  // Keep activeTab valid for current user permissions
+  // Keep activeTab valid for current user permissions & sync unified roster division
   useEffect(() => {
     if (activeTab === 'in-talk' && !permissions.canAccessScouting) {
       setActiveTab('dashboard');
@@ -444,6 +448,12 @@ export default function App() {
       setActiveTab('dashboard');
     } else if (activeTab === 'tracker' && !permissions.canViewPlayers && !permissions.canEditTracker) {
       setActiveTab('dashboard');
+    }
+
+    if (activeTab === 'male-roster') {
+      setRosterDivision('male');
+    } else if (activeTab === 'roster') {
+      setRosterDivision(prev => (prev === 'male' ? 'female' : prev));
     }
   }, [activeTab, permissions]);
 
@@ -1371,6 +1381,26 @@ export default function App() {
     });
   };
 
+  const handleRequestDeleteMultipleUnified = (
+    items: { id: string; rosterType: 'female' | 'male' }[]
+  ) => {
+    if (currentUser && !permissions.canDeletePlayers) return;
+    const femaleIds = items.filter(x => x.rosterType === 'female').map(x => x.id);
+    const maleIds = items.filter(x => x.rosterType === 'male').map(x => x.id);
+    if (maleIds.length === 0 && femaleIds.length > 0) {
+      handleRequestDeleteMultiple(femaleIds);
+    } else if (femaleIds.length === 0 && maleIds.length > 0) {
+      handleRequestDeleteMultipleMale(maleIds);
+    } else if (femaleIds.length > 0 || maleIds.length > 0) {
+      setDeleteTarget({
+        isOpen: true,
+        type: 'multiple_mixed_players',
+        femaleIds,
+        maleIds
+      });
+    }
+  };
+
   const handleRequestDeleteProspect = (prospect: TalkProspect) => {
     if (currentUser && (!permissions.canAccessScouting || !permissions.canDeletePlayers)) return;
     setDeleteTarget({
@@ -1425,6 +1455,27 @@ export default function App() {
       showToast(language === 'he'
         ? `${deleteTarget.playerIds.length} שחקנים נמחקו מסגל בנים ונוער.`
         : `${deleteTarget.playerIds.length} players removed from male roster.`);
+    } else if (deleteTarget.type === 'multiple_mixed_players') {
+      const fIds = deleteTarget.femaleIds || [];
+      const mIds = deleteTarget.maleIds || [];
+      if (fIds.length > 0) {
+        const fSet = new Set(fIds);
+        setPlayers(prev => prev.filter(p => !fSet.has(p.id)));
+        if (currentUser && workspaceUid) {
+          deleteMultiplePlayersFromFirestore(workspaceUid, fIds).catch(handleBackgroundQuotaError);
+        }
+      }
+      if (mIds.length > 0) {
+        const mSet = new Set(mIds);
+        setMalePlayers(prev => prev.filter(p => !mSet.has(p.id)));
+        if (currentUser && workspaceUid) {
+          deleteMultipleMalePlayersFromFirestore(workspaceUid, mIds).catch(handleBackgroundQuotaError);
+        }
+      }
+      const totalRemoved = fIds.length + mIds.length;
+      showToast(language === 'he'
+        ? `${totalRemoved} שחקנים/ות נמחקו מהסגל.`
+        : `${totalRemoved} players removed from agency roster.`);
     } else if (deleteTarget.type === 'single_prospect' && deleteTarget.prospect) {
       const pid = deleteTarget.prospect.id;
       setProspects(prev => prev.filter(p => p.id !== pid));
@@ -2108,79 +2159,64 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'roster' && permissions.canViewPlayers && (
+        {(activeTab === 'roster' || activeTab === 'male-roster') && permissions.canViewPlayers && (
           <PlayerListView
-            players={players}
-            rosterType="female"
+            femalePlayers={players}
+            malePlayers={malePlayers}
+            division={rosterDivision}
+            onChangeDivision={nextDiv => {
+              setRosterDivision(nextDiv);
+              if (nextDiv === 'male') {
+                setActiveTab('male-roster');
+              } else {
+                setActiveTab('roster');
+              }
+            }}
             agents={agents}
             nextTransferWindowDate={nextTransferWindowDate}
             onChangeNextTransferWindowDate={permissions.isOwner ? handleChangeNextTransferWindowDate : undefined}
             canCreatePlayers={permissions.canCreatePlayers}
             canEditPlayers={permissions.canEditPlayers}
             canDeletePlayers={permissions.canDeletePlayers}
-            onSelectPlayer={player => {
-              setDetailPlayerRosterType('female');
+            onSelectPlayer={(player, rosterType) => {
+              setDetailPlayerRosterType(rosterType);
               setDetailPlayer(player);
             }}
-            onEditPlayer={player => {
+            onEditPlayer={(player, rosterType) => {
               if (!permissions.canEditPlayers) return;
-              setPlayerModalRosterType('female');
+              setPlayerModalRosterType(rosterType);
               setPlayerToEdit(player);
               setIsPlayerModalOpen(true);
             }}
-            onRequestDeletePlayer={handleRequestDeletePlayer}
-            onRequestDeleteMultiple={handleRequestDeleteMultiple}
-            onQuickExtend={player => {
+            onRequestDeletePlayer={(player, rosterType) => {
+              if (rosterType === 'male') {
+                handleRequestDeleteMalePlayer(player);
+              } else {
+                handleRequestDeletePlayer(player);
+              }
+            }}
+            onRequestDeleteMultiple={handleRequestDeleteMultipleUnified}
+            onQuickExtend={(player, rosterType) => {
               if (!permissions.canEditPlayers) return;
-              setQuickExtendRosterType('female');
+              setQuickExtendRosterType(rosterType);
               setQuickExtendPlayer(player);
             }}
-            onOpenAddPlayer={() => {
+            onOpenAddPlayer={rosterType => {
               if (!permissions.canCreatePlayers) return;
-              setPlayerModalRosterType('female');
+              setPlayerModalRosterType(rosterType);
               setPlayerToEdit(null);
               setIsPlayerModalOpen(true);
             }}
-            onUpdateYouthCategory={(id, cat) => handleUpdateYouthCategory(id, cat, 'female')}
-            language={language}
-            currency={currency}
-          />
-        )}
-
-        {activeTab === 'male-roster' && permissions.canViewPlayers && (
-          <PlayerListView
-            players={malePlayers}
-            rosterType="male"
-            agents={agents}
-            nextTransferWindowDate={nextTransferWindowDate}
-            onChangeNextTransferWindowDate={permissions.isOwner ? handleChangeNextTransferWindowDate : undefined}
-            canCreatePlayers={permissions.canCreatePlayers}
-            canEditPlayers={permissions.canEditPlayers}
-            canDeletePlayers={permissions.canDeletePlayers}
-            onSelectPlayer={player => {
-              setDetailPlayerRosterType('male');
-              setDetailPlayer(player);
+            onUpdateYouthCategory={(id, cat, rosterType) => handleUpdateYouthCategory(id, cat, rosterType)}
+            onWatchVideo={(player, _rosterType) => {
+              if (player.videoHighlightsUrl) {
+                handleWatchVideo(
+                  `${player.name} Highlights`,
+                  player.videoHighlightsUrl,
+                  player
+                );
+              }
             }}
-            onEditPlayer={player => {
-              if (!permissions.canEditPlayers) return;
-              setPlayerModalRosterType('male');
-              setPlayerToEdit(player);
-              setIsPlayerModalOpen(true);
-            }}
-            onRequestDeletePlayer={handleRequestDeleteMalePlayer}
-            onRequestDeleteMultiple={handleRequestDeleteMultipleMale}
-            onQuickExtend={player => {
-              if (!permissions.canEditPlayers) return;
-              setQuickExtendRosterType('male');
-              setQuickExtendPlayer(player);
-            }}
-            onOpenAddPlayer={() => {
-              if (!permissions.canCreatePlayers) return;
-              setPlayerModalRosterType('male');
-              setPlayerToEdit(null);
-              setIsPlayerModalOpen(true);
-            }}
-            onUpdateYouthCategory={(id, cat) => handleUpdateYouthCategory(id, cat, 'male')}
             language={language}
             currency={currency}
           />
@@ -2387,7 +2423,11 @@ export default function App() {
               }
             : undefined)
         }
-        countToDelete={deleteTarget.playerIds?.length || deleteTarget.trackedIds?.length}
+        countToDelete={
+          deleteTarget.playerIds?.length ||
+          ((deleteTarget.femaleIds?.length || 0) + (deleteTarget.maleIds?.length || 0) || undefined) ||
+          deleteTarget.trackedIds?.length
+        }
         language={language}
       />
 

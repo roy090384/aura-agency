@@ -95,9 +95,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       case 'dashboard':
         return t.dashboard;
       case 'roster':
-        return t.agencyRoster;
       case 'male-roster':
-        return t.maleRoster;
+        return t.unifiedRoster;
       case 'youth-matches':
         return t.youthMatches;
       case 'in-talk':

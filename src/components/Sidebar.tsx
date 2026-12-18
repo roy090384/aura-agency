@@ -95,17 +95,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'roster' as NavigationTab,
-      label: t.agencyRoster,
+      label: t.unifiedRoster,
       icon: Users,
-      count: playerCount,
-      isAlert: false,
-      visible: perms.canViewPlayers
-    },
-    {
-      id: 'male-roster' as NavigationTab,
-      label: t.maleRoster,
-      icon: Users,
-      count: malePlayerCount,
+      count: playerCount + malePlayerCount,
       isAlert: false,
       visible: perms.canViewPlayers
     },
@@ -170,7 +162,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     isAlert: boolean;
   }) => {
     const Icon = item.icon;
-    const isActive = activeTab === item.id;
+    const isActive =
+      item.id === 'roster'
+        ? activeTab === 'roster' || activeTab === 'male-roster'
+        : activeTab === item.id;
 
     return (
       <button
