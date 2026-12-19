@@ -13,6 +13,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   CalendarDays,
+  Briefcase,
   X
 } from 'lucide-react';
 import { Language, NavigationTab, WorkspacePermissions } from '../types/player';
@@ -25,6 +26,7 @@ interface SidebarProps {
   malePlayerCount: number;
   youthMatchesCount?: number;
   prospectCount: number;
+  dealsCount?: number;
   criticalAlertsCount: number;
   upcomingBirthdaysCount?: number;
   trackedCount: number;
@@ -58,6 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   malePlayerCount,
   youthMatchesCount,
   prospectCount,
+  dealsCount = 0,
   criticalAlertsCount,
   upcomingBirthdaysCount = 0,
   trackedCount,
@@ -114,6 +117,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: t.inTalkWith,
       icon: MessageSquare,
       count: prospectCount,
+      isAlert: false,
+      visible: perms.canAccessScouting
+    },
+    {
+      id: 'deals' as NavigationTab,
+      label: t.dealsTab,
+      icon: Briefcase,
+      count: dealsCount,
       isAlert: false,
       visible: perms.canAccessScouting
     },

@@ -76,7 +76,7 @@ const PERMISSION_SWITCHES: Array<{
   { key: 'canCreatePlayers', labelEn: 'Create Players', labelHe: 'הוספת שחקנים' },
   { key: 'canEditPlayers', labelEn: 'Edit Players', labelHe: 'עריכת שחקנים' },
   { key: 'canDeletePlayers', labelEn: 'Delete Players', labelHe: 'מחיקת שחקנים' },
-  { key: 'canAccessScouting', labelEn: 'Scouting (In Talk)', labelHe: 'סקאוטינג (במו"מ)' },
+  { key: 'canAccessScouting', labelEn: 'Recruitment & Deals', labelHe: 'גיוס ועסקאות מול קבוצות' },
   { key: 'canEditTracker', labelEn: 'Player Tracker', labelHe: 'מעקב דקות ונתונים' }
 ];
 

@@ -739,7 +739,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 )}
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {isHe ? 'צינור סקאוטינג ומועמדות' : 'Scouting Pipeline'}
+                  {isHe ? 'עסקאות וגיוס מועמדים' : 'Deals & Recruitment'}
                 </h2>
               </div>
 
@@ -753,7 +753,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <span>{isHe ? 'זרות' : 'Foreign'}</span>
+                  <span>{isHe ? 'עסקאות' : 'Deals'}</span>
                   <span className={`font-mono tabular-nums text-[11px] ${
                     staleForeignProspects.length > 0 ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-400'
                   }`}>
@@ -769,7 +769,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <span>{isHe ? 'בשיחות' : 'In Talk'}</span>
+                  <span>{isHe ? 'גיוס' : 'Recruitment'}</span>
                   <span className="font-mono tabular-nums text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
                     {prospects.length}
                   </span>
@@ -927,14 +927,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {pipelinePanelTab === 'foreign' ? (
               <>
                 <span className="text-slate-500 dark:text-slate-400 truncate">
-                  {isHe ? 'מעקב ייצוג ושיבוץ בישראל ואירופה' : 'Israel & Europe placement pipeline'}
+                  {isHe ? 'עסקאות מועדונים ושיבוץ בישראל ובאירופה' : 'Israel & Europe club deals & placements'}
                 </span>
                 <button
                   type="button"
                   onClick={onNavigateForeignProspects}
                   className="font-semibold text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 flex items-center gap-1"
                 >
-                  <span>{isHe ? 'נהל זרות' : 'Manage Foreign'}</span>
+                  <span>{isHe ? 'פתח עסקאות' : 'Open Deals'}</span>
                   <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
                 </button>
               </>

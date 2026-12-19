@@ -41,7 +41,7 @@ export type YouthCategory = 'Senior' | 'U19' | 'U17' | 'U16' | 'U15' | 'U14';
 export type TrackerCategory = 'U15' | 'U16' | 'U17' | 'U19' | 'Womans';
 export type PlayerGender = 'Female' | 'Male';
 
-export type NavigationTab = 'dashboard' | 'roster' | 'male-roster' | 'youth-matches' | 'in-talk' | 'alerts' | 'tracker' | 'compensation' | 'agent-settings';
+export type NavigationTab = 'dashboard' | 'roster' | 'male-roster' | 'youth-matches' | 'in-talk' | 'deals' | 'alerts' | 'tracker' | 'compensation' | 'agent-settings';
 
 export interface AgentProfile {
   id: string;
@@ -344,6 +344,12 @@ export interface ScoutingReport {
   estimatedWageWeekly: string;
 }
 
+export type WindowRelevance =
+  | 'Immediate'
+  | 'Winter Window'
+  | 'Summer Window'
+  | 'Next Season';
+
 export interface TalkProspect {
   id: string;
   name: string;
@@ -360,6 +366,7 @@ export interface TalkProspect {
   scope: ProspectScope;
   talkStage: TalkStage;
   priority: 'High' | 'Medium' | 'Low';
+  windowRelevance?: WindowRelevance;
   assignedAgent: string;
   videoUrl: string;
   videoTitle: string;
@@ -410,6 +417,7 @@ export interface ForeignProspect {
   currentLeague: string;
   targetMarkets: TargetMarketOption[];
   negotiationStatus: ForeignNegotiationStatus;
+  windowRelevance?: WindowRelevance;
   clubsOfferedTo: ClubOfferEntry[];
   salaryExpectations?: string;
   profileLink?: string;

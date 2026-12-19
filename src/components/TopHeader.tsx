@@ -12,6 +12,7 @@ import {
   BellRing,
   Settings,
   CalendarDays,
+  Briefcase,
   ChevronRight,
   ChevronDown
 } from 'lucide-react';
@@ -24,10 +25,12 @@ interface TopHeaderProps {
   onOpenAddPlayer: () => void;
   onOpenAddMalePlayer: () => void;
   onOpenAddProspect: () => void;
+  onOpenAddDeal?: () => void;
   onOpenAddTrackedPlayer: () => void;
   playerCount: number;
   malePlayerCount: number;
   prospectCount: number;
+  dealsCount?: number;
   criticalAlertsCount: number;
   trackedCount: number;
   language: Language;
@@ -55,6 +58,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onOpenAddPlayer,
   onOpenAddMalePlayer,
   onOpenAddProspect,
+  onOpenAddDeal,
   onOpenAddTrackedPlayer,
   language,
   onOpenSettings,
@@ -101,6 +105,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         return t.youthMatches;
       case 'in-talk':
         return t.inTalkWith;
+      case 'deals':
+        return t.dealsTab;
       case 'alerts':
         return t.alertsHub;
       case 'tracker':
@@ -125,6 +131,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         return CalendarDays;
       case 'in-talk':
         return MessageSquare;
+      case 'deals':
+        return Briefcase;
       case 'alerts':
         return BellRing;
       case 'tracker':
@@ -166,6 +174,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       onClick: onOpenAddProspect
     },
     {
+      key: 'deal' as const,
+      label: t.addDeal,
+      icon: Briefcase,
+      accentClass: 'text-gold-600 dark:text-gold-400',
+      visible: perms.canAccessScouting && Boolean(onOpenAddDeal),
+      onClick: onOpenAddDeal || onOpenAddProspect
+    },
+    {
       key: 'tracker' as const,
       label: t.trackPlayerBtn,
       icon: Activity,
@@ -178,6 +194,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   const preferredCreateKey =
     activeTab === 'tracker'
       ? 'tracker'
+      : activeTab === 'deals'
+      ? 'deal'
       : activeTab === 'in-talk'
       ? 'prospect'
       : activeTab === 'male-roster' || activeTab === 'youth-matches'

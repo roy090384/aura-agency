@@ -33,6 +33,7 @@ import { TopHeader } from './components/TopHeader';
 import { DashboardView } from './components/DashboardView';
 import { PlayerListView, RosterDivision } from './components/PlayerListView';
 import { InTalkWithView } from './components/InTalkWithView';
+import { DealsView } from './components/DealsView';
 import { AlertsHubView } from './components/AlertsHubView';
 import { AgentSettingsView } from './components/AgentSettingsView';
 import { PlayerTrackerView } from './components/PlayerTrackerView';
@@ -228,7 +229,6 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavigationTab>('dashboard');
   const [rosterDivision, setRosterDivision] = useState<RosterDivision>('female');
-  const [inTalkSubTab, setInTalkSubTab] = useState<'candidates' | 'foreign'>('candidates');
   const [alertsSubTab, setAlertsSubTab] = useState<'contracts' | 'birthdays'>('contracts');
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -439,7 +439,7 @@ export default function App() {
 
   // Keep activeTab valid for current user permissions & sync unified roster division
   useEffect(() => {
-    if (activeTab === 'in-talk' && !permissions.canAccessScouting) {
+    if ((activeTab === 'in-talk' || activeTab === 'deals') && !permissions.canAccessScouting) {
       setActiveTab('dashboard');
     } else if (
       (activeTab === 'roster' || activeTab === 'male-roster' || activeTab === 'alerts' || activeTab === 'compensation') &&
@@ -1987,7 +1987,8 @@ export default function App() {
         playerCount={players.length}
         malePlayerCount={malePlayers.length}
         youthMatchesCount={maleYouthMatchesCount}
-        prospectCount={prospects.length + foreignProspects.length}
+        prospectCount={prospects.length}
+        dealsCount={foreignProspects.length}
         criticalAlertsCount={criticalAlertsCount}
         upcomingBirthdaysCount={upcomingBirthdaysCount}
         trackedCount={trackedPlayers.length}
@@ -2023,13 +2024,18 @@ export default function App() {
             setProspectToEdit(null);
             setIsProspectModalOpen(true);
           }}
+          onOpenAddDeal={() => {
+            setForeignProspectToEdit(null);
+            setIsForeignProspectModalOpen(true);
+          }}
           onOpenAddTrackedPlayer={() => {
             setTrackedPlayerToEdit(null);
             setIsAddTrackedModalOpen(true);
           }}
           playerCount={players.length}
           malePlayerCount={malePlayers.length}
-          prospectCount={prospects.length + foreignProspects.length}
+          prospectCount={prospects.length}
+          dealsCount={foreignProspects.length}
           criticalAlertsCount={criticalAlertsCount}
           trackedCount={trackedPlayers.length}
           language={language}
@@ -2116,8 +2122,7 @@ export default function App() {
               setActiveTab('alerts');
             }}
             onNavigateForeignProspects={() => {
-              setInTalkSubTab('foreign');
-              setActiveTab('in-talk');
+              setActiveTab('deals');
             }}
             onSelectPlayer={(player, rosterType) => {
               setDetailPlayerRosterType(rosterType);
@@ -2237,9 +2242,6 @@ export default function App() {
         {activeTab === 'in-talk' && permissions.canAccessScouting && (
           <InTalkWithView
             prospects={prospects}
-            foreignProspects={foreignProspects}
-            subTab={inTalkSubTab}
-            onSubTabChange={setInTalkSubTab}
             onOpenAddProspect={() => {
               setProspectToEdit(null);
               setIsProspectModalOpen(true);
@@ -2248,6 +2250,7 @@ export default function App() {
               setProspectToEdit(prospect);
               setIsProspectModalOpen(true);
             }}
+            onUpdateProspect={handleSaveProspect}
             onRequestDeleteProspect={handleRequestDeleteProspect}
             onWatchVideo={prospect => {
               handleWatchVideo(
@@ -2260,16 +2263,24 @@ export default function App() {
             onOpenConversationLog={prospect => setConversationModalProspect(prospect)}
             onSignProspectToRoster={handleSignProspectToRoster}
             onUpdateProspectStage={handleUpdateProspectStage}
-            onOpenAddForeignProspect={() => {
+            language={language}
+            currency={currency}
+          />
+        )}
+
+        {activeTab === 'deals' && permissions.canAccessScouting && (
+          <DealsView
+            foreignProspects={foreignProspects}
+            onOpenAddDeal={() => {
               setForeignProspectToEdit(null);
               setIsForeignProspectModalOpen(true);
             }}
-            onEditForeignProspect={fp => {
+            onEditDeal={fp => {
               setForeignProspectToEdit(fp);
               setIsForeignProspectModalOpen(true);
             }}
-            onUpdateForeignProspect={handleSaveForeignProspect}
-            onRequestDeleteForeignProspect={handleRequestDeleteForeignProspect}
+            onUpdateDeal={handleSaveForeignProspect}
+            onRequestDeleteDeal={handleRequestDeleteForeignProspect}
             language={language}
             currency={currency}
           />

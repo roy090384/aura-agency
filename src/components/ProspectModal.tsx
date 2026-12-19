@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { TalkProspect, ProspectScope, TalkStage, PlayerPosition, YouthCategory, Language, Currency, PlayerGender, AgentProfile } from '../types/player';
+import { TalkProspect, ProspectScope, TalkStage, PlayerPosition, YouthCategory, Language, Currency, PlayerGender, AgentProfile, WindowRelevance } from '../types/player';
+import { WINDOW_RELEVANCE_OPTIONS } from '../utils/foreignProspectUtils';
 import { POSITION_TRANSLATIONS, MALE_POSITION_TRANSLATIONS, getYouthBadgeColor } from '../translations/translations';
 import { X, Video, Globe, MapPin, Tag, UserCheck, Users } from 'lucide-react';
 import { NationalitySelect } from './NationalitySelect';
@@ -65,6 +66,7 @@ export const ProspectModal: React.FC<ProspectModalProps> = ({
   const [scope, setScope] = useState<ProspectScope>('Local');
   const [talkStage, setTalkStage] = useState<TalkStage>('Initial Contact');
   const [priority, setPriority] = useState<'High' | 'Medium' | 'Low'>('High');
+  const [windowRelevance, setWindowRelevance] = useState<WindowRelevance>('Immediate');
   const [assignedAgent, setAssignedAgent] = useState(agents[0]?.name || 'Roy Shpitalnik');
 
   // Video info (Optional)
@@ -110,6 +112,7 @@ export const ProspectModal: React.FC<ProspectModalProps> = ({
       setScope(prospectToEdit.scope);
       setTalkStage(prospectToEdit.talkStage);
       setPriority(prospectToEdit.priority);
+      setWindowRelevance(prospectToEdit.windowRelevance || 'Immediate');
       setAssignedAgent(prospectToEdit.assignedAgent);
 
       setVideoUrl(prospectToEdit.videoUrl || '');
@@ -136,6 +139,7 @@ export const ProspectModal: React.FC<ProspectModalProps> = ({
       setScope('Local');
       setTalkStage('Initial Contact');
       setPriority('High');
+      setWindowRelevance('Immediate');
       setAssignedAgent(agents[0]?.name || 'Roy Shpitalnik');
       setVideoUrl('');
       setVideoTitle('');
@@ -223,6 +227,7 @@ export const ProspectModal: React.FC<ProspectModalProps> = ({
       scope,
       talkStage,
       priority,
+      ...(scope === 'International' ? { windowRelevance } : {}),
       assignedAgent: assignedAgent.trim() || agents[0]?.name || 'Roy Shpitalnik',
       videoUrl: trimmedVideo,
       videoTitle: videoTitle.trim() || (trimmedVideo ? `${name.trim()} - Video Highlights` : ''),
@@ -535,7 +540,7 @@ export const ProspectModal: React.FC<ProspectModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className={`grid grid-cols-1 sm:grid-cols-2 ${scope === 'International' ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   {language === 'he' ? 'שלב בשיחות הייצוג *' : 'Agency Representation Stage *'}
@@ -556,6 +561,25 @@ export const ProspectModal: React.FC<ProspectModalProps> = ({
                   ))}
                 </select>
               </div>
+
+              {scope === 'International' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {language === 'he' ? 'רלוונטיות לחלון העברות' : 'Transfer Window Relevance'}
+                  </label>
+                  <select
+                    value={windowRelevance}
+                    onChange={e => setWindowRelevance(e.target.value as WindowRelevance)}
+                    className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white font-medium"
+                  >
+                    {WINDOW_RELEVANCE_OPTIONS.map(opt => (
+                      <option key={opt.value} value={opt.value}>
+                        {language === 'he' ? opt.he : opt.en}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -597,11 +621,11 @@ export const ProspectModal: React.FC<ProspectModalProps> = ({
                 <span>
                   {language === 'he'
                     ? isMale
-                      ? 'שמירה במצב "נחתם בסוכנות" תעביר את השחקן אוטומטית לסגל בנים ונוער ותסיר אותו מרשימת המועמדים.'
-                      : 'שמירה במצב "נחתמה בסוכנות" תעביר את השחקנית אוטומטית לסגל השחקניות הרשמי ותסיר אותה מרשימת המועמדות.'
+                      ? 'שמירה במצב "נחתם בסוכנות" תעביר את השחקן אוטומטית לסגל בנים ונוער ותסיר אותו מרשימת הגיוס.'
+                      : 'שמירה במצב "נחתמה בסוכנות" תעביר את השחקנית אוטומטית לסגל השחקניות הרשמי ותסיר אותה מרשימת הגיוס.'
                     : isMale
-                      ? 'Saving as "Signed in Agency" will automatically move this player to the Male Roster and remove him from In Talk With.'
-                      : 'Saving as "Signed in Agency" will automatically move this player to the Female Roster and remove her from In Talk With.'}
+                      ? 'Saving as "Signed in Agency" will automatically move this player to the Male Roster and remove him from Recruitment.'
+                      : 'Saving as "Signed in Agency" will automatically move this player to the Female Roster and remove her from Recruitment.'}
                 </span>
               </div>
             )}
