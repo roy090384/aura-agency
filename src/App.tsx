@@ -2230,6 +2230,7 @@ export default function App() {
         {activeTab === 'youth-matches' && permissions.canViewPlayers && (
           <YouthMatchesView
             malePlayers={malePlayers}
+            agents={agents}
             onSelectPlayer={(player, rosterType) => {
               setDetailPlayerRosterType(rosterType);
               setDetailPlayer(player);

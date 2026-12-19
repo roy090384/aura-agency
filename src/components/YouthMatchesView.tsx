@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   Player,
+  AgentProfile,
   Language,
   SupportedYouthMatchTier,
   YouthMatchTimelineItem,
@@ -31,11 +32,13 @@ import {
   getPlayerPlayingClubName,
   isPlayerEligibleForMatchCenter
 } from '../types/player';
+import { DEFAULT_AGENTS } from '../data/defaultAgents';
 import { getClubVisualTheme, getClubLogoUrl } from '../utils/clubShields';
 import { MatchScoutBriefing } from './MatchScoutBriefing';
 
 interface YouthMatchesViewProps {
   malePlayers: Player[];
+  agents?: AgentProfile[];
   onSelectPlayer: (player: Player, rosterType: 'female' | 'male') => void;
   onNavigateMaleRoster?: () => void;
   language: Language;
@@ -226,6 +229,7 @@ const ClubShield: React.FC<{
 
 export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
   malePlayers,
+  agents = DEFAULT_AGENTS,
   onSelectPlayer,
   onNavigateMaleRoster,
   language
@@ -240,6 +244,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
   const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [clashFilter, setClashFilter] = useState<ClashFilter>('all');
   const [selectedTier, setSelectedTier] = useState<'ALL' | SupportedYouthMatchTier>('ALL');
+  const [selectedAgent, setSelectedAgent] = useState<string>('ALL');
   const [selectedClub, setSelectedClub] = useState<string>('ALL');
   const [selectedDayKey, setSelectedDayKey] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -266,6 +271,42 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
     }
     return map;
   }, [malePlayers]);
+
+  // Distinct assigned agents across agents directory + eligible male youth roster
+  const { agentOptions, hasUnassignedPlayers } = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const ag of agents) {
+      const name = (ag.name || '').trim();
+      if (name) map.set(name.toLowerCase(), name);
+    }
+    let unassigned = false;
+    for (const { player } of eligibleMaleYouthPlayers) {
+      const name = (player.assignedAgent || '').trim();
+      if (name) {
+        if (!map.has(name.toLowerCase())) map.set(name.toLowerCase(), name);
+      } else {
+        unassigned = true;
+      }
+    }
+    return {
+      agentOptions: Array.from(map.values()).sort((a, b) => a.localeCompare(b)),
+      hasUnassignedPlayers: unassigned
+    };
+  }, [agents, eligibleMaleYouthPlayers]);
+
+  const matchesSelectedAgent = useCallback(
+    (player: Player) => {
+      if (selectedAgent === 'ALL') return true;
+      const assigned = (player.assignedAgent || '').trim();
+      if (selectedAgent === 'UNASSIGNED') return !assigned;
+      return assigned.toLowerCase() === selectedAgent.trim().toLowerCase();
+    },
+    [selectedAgent]
+  );
+
+  const agentScopedEligiblePlayers = useMemo(() => {
+    return eligibleMaleYouthPlayers.filter(({ player }) => matchesSelectedAgent(player));
+  }, [eligibleMaleYouthPlayers, matchesSelectedAgent]);
 
   const rosterFingerprint = useMemo(() => {
     return eligibleMaleYouthPlayers
@@ -435,17 +476,17 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
     loadMatches(false);
   }, [loadMatches]);
 
-  // Distinct clubs from eligible male youth roster for the Club filter dropdown
+  // Distinct clubs from eligible male youth roster (scoped by selectedAgent) for the Club filter dropdown
   const relevantClubOptions = useMemo(() => {
     const clubs = new Set<string>();
-    for (const { player } of eligibleMaleYouthPlayers) {
+    for (const { player } of agentScopedEligiblePlayers) {
       const playingClub = getPlayerPlayingClubName(player);
       if (playingClub && !/free agent|ללא קבוצה/i.test(playingClub)) {
         clubs.add(playingClub);
       }
     }
     return Array.from(clubs).sort((a, b) => a.localeCompare(b));
-  }, [eligibleMaleYouthPlayers]);
+  }, [agentScopedEligiblePlayers]);
 
   // Next 7 calendar days for the visual 7-day strip
   const upcomingSevenDays = useMemo(() => {
@@ -483,7 +524,9 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
       .map((m) => {
         const activePlayers = m.players.filter((part) => {
           const player = playerById.get(part.playerId);
-          return player ? isPlayerEligibleForMatchCenter(player) : false;
+          return player
+            ? isPlayerEligibleForMatchCenter(player) && matchesSelectedAgent(player)
+            : false;
         });
         if (activePlayers.length === 0) return null;
         return {
@@ -493,7 +536,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
         };
       })
       .filter((m): m is YouthMatchTimelineItem => Boolean(m));
-  }, [data, playerById]);
+  }, [data, playerById, matchesSelectedAgent]);
 
   // Apply Tier + Club + Search filters BEFORE Day strip & Clash analysis
   const matchesAfterAttributeFilters = useMemo(() => {
@@ -748,15 +791,24 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
     return (data?.coverage || []).filter((c) => c.upcomingMatchCount === 0);
   }, [data]);
 
-  // Copy WhatsApp-ready Weekend / 7-Day Brief
+  // Copy WhatsApp-ready Weekend / 7-Day Brief (respects active agent, tier, club, day & search filters)
   const handleCopyWeekendBrief = async () => {
     if (visibleMatches.length === 0) return;
+
+    const agentHeading =
+      selectedAgent === 'ALL'
+        ? ''
+        : selectedAgent === 'UNASSIGNED'
+        ? isHe
+          ? ' · ללא סוכן משויך'
+          : ' · Unassigned'
+        : ` · ${selectedAgent}`;
 
     const lines: string[] = [];
     lines.push(
       isHe
-        ? `*BRIT SPORT GROUP — לו"ז משחקי נוער (${visibleMatches.length} משחקים)*`
-        : `*BRIT SPORT GROUP — Youth Matches Brief (${visibleMatches.length} fixtures)*`
+        ? `*BRIT SPORT GROUP — לו"ז משחקי נוער${agentHeading} (${visibleMatches.length} משחקים)*`
+        : `*BRIT SPORT GROUP — Youth Matches Brief${agentHeading} (${visibleMatches.length} fixtures)*`
     );
     lines.push('');
 
@@ -765,13 +817,21 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
       for (const m of group.items) {
         const activeMatchPlayers = m.players.filter((p) => {
           const fullPlayer = playerById.get(p.playerId);
-          return !fullPlayer || isPlayerEligibleForMatchCenter(fullPlayer);
+          return !fullPlayer || (isPlayerEligibleForMatchCenter(fullPlayer) && matchesSelectedAgent(fullPlayer));
         });
         if (activeMatchPlayers.length === 0) continue;
 
         const timeStr = m.hasTime ? formatTimeHHMM(m.dateTime) : isHe ? 'שעה טרם נקבעה' : 'TBD';
         const compTag = m.competitionType === 'cup' ? `🏆 ${m.leagueName}` : m.leagueName;
-        const playerNames = activeMatchPlayers.map((p) => p.playerName).join(', ');
+        const playerNames = activeMatchPlayers
+          .map((p) => {
+            if (selectedAgent === 'ALL') {
+              const ag = playerById.get(p.playerId)?.assignedAgent?.trim();
+              return ag ? `${p.playerName} (${ag.split(' ')[0]})` : p.playerName;
+            }
+            return p.playerName;
+          })
+          .join(', ');
         groupLines.push(`• *${timeStr}* | [${m.tier}] *${m.homeTeam}* vs *${m.awayTeam}*`);
         groupLines.push(`  ${compTag}${m.venue ? ` · 📍 ${m.venue}` : ''}`);
         groupLines.push(`  👤 ${playerNames}`);
@@ -813,7 +873,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>
                   <strong className="text-emerald-700 dark:text-emerald-400 font-bold">
-                    {uniquePlayersInMatches}/{eligibleMaleYouthPlayers.length}
+                    {uniquePlayersInMatches}/{agentScopedEligiblePlayers.length}
                   </strong>{' '}
                   {isHe ? 'שחקנים פעילים' : 'players'}
                 </span>
@@ -918,7 +978,19 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
               ) : (
                 <>
                   <Copy className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{isHe ? 'העתק לו״ז' : 'Copy Weekend Brief'}</span>
+                  <span>
+                    {selectedAgent === 'ALL'
+                      ? isHe
+                        ? 'העתק לו״ז'
+                        : 'Copy Weekend Brief'
+                      : selectedAgent === 'UNASSIGNED'
+                      ? isHe
+                        ? 'העתק (ללא סוכן)'
+                        : 'Copy (Unassigned)'
+                      : isHe
+                      ? `העתק לו״ז · ${selectedAgent.split(' ')[0]}`
+                      : `Copy ${selectedAgent.split(' ')[0]} Brief`}
+                  </span>
                 </>
               )}
             </button>
@@ -1072,6 +1144,35 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            {/* Agent Filter */}
+            <select
+              value={selectedAgent}
+              onChange={(e) => {
+                setSelectedAgent(e.target.value);
+                setSelectedClub('ALL');
+              }}
+              aria-label={isHe ? 'סנן לפי סוכן מטפל' : 'Filter by assigned agent'}
+              className={`h-9 px-3 rounded-xl border text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                selectedAgent !== 'ALL'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <option value="ALL">
+                {isHe ? 'כל הסוכנים' : 'All Agents'}
+              </option>
+              {agentOptions.map((agentName) => (
+                <option key={agentName} value={agentName}>
+                  {agentName}
+                </option>
+              ))}
+              {hasUnassignedPlayers && (
+                <option value="UNASSIGNED">
+                  {isHe ? 'ללא סוכן משויך' : 'Unassigned'}
+                </option>
+              )}
+            </select>
+
             {/* Club Filter */}
             <select
               value={selectedClub}
@@ -1168,7 +1269,7 @@ export const YouthMatchesView: React.FC<YouthMatchesViewProps> = ({
             {isHe ? 'לא נמצאו משחקים בטווח 7 הימים הקרובים' : 'No Scheduled Youth Matches Found in Next 7 Days'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            {selectedDayKey !== 'ALL' || selectedTier !== 'ALL' || selectedClub !== 'ALL' || searchQuery || clashFilter !== 'all'
+            {selectedDayKey !== 'ALL' || selectedTier !== 'ALL' || selectedAgent !== 'ALL' || selectedClub !== 'ALL' || searchQuery || clashFilter !== 'all'
               ? isHe
                 ? 'נסו לנקות חלק מהמסננים כדי לראות משחקים נוספים.'
                 : 'Try clearing some active filters or selecting all 7 days.'
