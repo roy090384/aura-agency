@@ -13,6 +13,7 @@ import {
   Settings,
   CalendarDays,
   Briefcase,
+  Percent,
   ChevronRight,
   ChevronDown
 } from 'lucide-react';
@@ -113,6 +114,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         return t.playerTracker;
       case 'compensation':
         return t.trainingCompensation;
+      case 'tax-calculator':
+        return t.taxCalculator;
       case 'agent-settings':
         return t.agentSettings;
       default:
@@ -139,6 +142,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         return Activity;
       case 'compensation':
         return Calculator;
+      case 'tax-calculator':
+        return Percent;
       case 'agent-settings':
         return Settings;
       default:

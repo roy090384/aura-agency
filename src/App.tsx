@@ -38,6 +38,7 @@ import { AlertsHubView } from './components/AlertsHubView';
 import { AgentSettingsView } from './components/AgentSettingsView';
 import { PlayerTrackerView } from './components/PlayerTrackerView';
 import { TrainingCompensationView } from './components/TrainingCompensationView';
+import { TaxCalculatorView } from './components/TaxCalculatorView';
 import { YouthMatchesView } from './components/YouthMatchesView';
 import { AddTrackedPlayerModal } from './components/AddTrackedPlayerModal';
 import { ManualMinutesModal } from './components/ManualMinutesModal';
@@ -2374,6 +2375,18 @@ export default function App() {
             malePlayers={malePlayers}
             defaultTransferDate={nextTransferWindowDate}
             language={language}
+          />
+        )}
+
+        {/* Player Tax & Net Pay Studio Tab */}
+        {activeTab === 'tax-calculator' && (
+          <TaxCalculatorView
+            femalePlayers={players}
+            malePlayers={malePlayers}
+            prospects={prospects}
+            foreignProspects={foreignProspects}
+            language={language}
+            currency={currency}
           />
         )}
 

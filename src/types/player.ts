@@ -41,7 +41,7 @@ export type YouthCategory = 'Senior' | 'U19' | 'U17' | 'U16' | 'U15' | 'U14';
 export type TrackerCategory = 'U15' | 'U16' | 'U17' | 'U19' | 'Womans';
 export type PlayerGender = 'Female' | 'Male';
 
-export type NavigationTab = 'dashboard' | 'roster' | 'male-roster' | 'youth-matches' | 'in-talk' | 'deals' | 'alerts' | 'tracker' | 'compensation' | 'agent-settings';
+export type NavigationTab = 'dashboard' | 'roster' | 'male-roster' | 'youth-matches' | 'in-talk' | 'deals' | 'alerts' | 'tracker' | 'compensation' | 'tax-calculator' | 'agent-settings';
 
 export interface AgentProfile {
   id: string;

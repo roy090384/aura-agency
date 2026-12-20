@@ -14,6 +14,7 @@ import {
   PanelLeftOpen,
   CalendarDays,
   Briefcase,
+  Percent,
   X
 } from 'lucide-react';
 import { Language, NavigationTab, WorkspacePermissions } from '../types/player';
@@ -154,6 +155,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       count: undefined,
       isAlert: false,
       visible: perms.canViewPlayers
+    },
+    {
+      id: 'tax-calculator' as NavigationTab,
+      label: t.taxCalculator,
+      icon: Percent,
+      count: undefined,
+      isAlert: false,
+      visible: true
     },
     {
       id: 'agent-settings' as NavigationTab,
