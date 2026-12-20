@@ -14,6 +14,7 @@ import {
   CalendarDays,
   Briefcase,
   Percent,
+  Crosshair,
   ChevronRight,
   ChevronDown
 } from 'lucide-react';
@@ -108,6 +109,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         return t.inTalkWith;
       case 'deals':
         return t.dealsTab;
+      case 'female-scouting':
+        return t.femaleScouting;
       case 'alerts':
         return t.alertsHub;
       case 'tracker':
@@ -136,6 +139,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         return MessageSquare;
       case 'deals':
         return Briefcase;
+      case 'female-scouting':
+        return Crosshair;
       case 'alerts':
         return BellRing;
       case 'tracker':

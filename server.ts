@@ -7,6 +7,7 @@ import type { NextMatchRequestItem } from './lib/nextMatchLookup.ts';
 import { fetchYouthMatchesFromJuniorLeague } from './lib/juniorLeagueMatches.ts';
 import type { YouthMatchRequestPlayer } from './lib/juniorLeagueMatches.ts';
 import { resolveClubLogoForName } from './lib/clubLogoLookup.ts';
+import { searchFMInsidePlayers } from './lib/fmInsideSearch.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -104,6 +105,34 @@ async function startServer() {
     } catch (err: any) {
       console.error('Error in POST /api/youth-matches:', err);
       res.status(500).json({ error: 'Failed to load youth matches from JuniorLeague.' });
+    }
+  });
+
+  app.post('/api/fminside-search', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const result = await searchFMInsidePlayers({
+        position: typeof body.position === 'string' ? body.position : 'CM',
+        minOvr: Number(body.minOvr) || 55,
+        maxOvr: Number(body.maxOvr) || 75,
+        minPot: body.minPot ? Number(body.minPot) : undefined,
+        minAge: body.minAge ? Number(body.minAge) : undefined,
+        maxAge: body.maxAge ? Number(body.maxAge) : undefined,
+        nationality: typeof body.nationality === 'string' ? body.nationality : undefined,
+        euOnly: Boolean(body.euOnly),
+        region: typeof body.region === 'string' ? body.region : 'ALL',
+        leagueKeyword: typeof body.leagueKeyword === 'string' ? body.leagueKeyword : undefined,
+        limit: body.limit ? Number(body.limit) : 20,
+        page: body.page ? Number(body.page) : 1,
+        excludeNames: Array.isArray(body.excludeNames)
+          ? body.excludeNames.filter((n: unknown) => typeof n === 'string').slice(0, 120)
+          : [],
+        forceRefresh: Boolean(body.forceRefresh),
+      });
+      res.status(200).json(result);
+    } catch (err: any) {
+      console.error('Error in POST /api/fminside-search:', err);
+      res.status(500).json({ error: 'Failed to search FMInside for matching players.' });
     }
   });
 

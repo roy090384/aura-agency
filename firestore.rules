@@ -80,6 +80,36 @@ service cloud.firestore {
         && data.canEditTracker is bool;
     }
 
+    function isValidFemaleScoutPayload(userId) {
+      let data = request.resource.data;
+      return data.userId == userId
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 128
+        && data.age is number
+        && data.age >= 12
+        && data.age <= 50
+        && data.ovr is number
+        && data.ovr >= 1
+        && data.ovr <= 100
+        && data.pot is number
+        && data.pot >= 1
+        && data.pot <= 100
+        && data.position is string
+        && data.position.size() > 0
+        && data.position.size() <= 64
+        && data.currentClub is string
+        && data.currentClub.size() <= 128
+        && data.nationality is string
+        && data.nationality.size() <= 64
+        && data.euPassport is bool
+        && data.attributes is map
+        && data.decisionTag in ['Shortlisted', 'Top Priority', 'Monitor', 'Pass', 'Promoted']
+        && (!('scoutNotes' in data) || (data.scoutNotes is string && data.scoutNotes.size() <= 4096))
+        && (!('fminsideUrl' in data) || (data.fminsideUrl is string && data.fminsideUrl.size() <= 2048))
+        && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 2048));
+    }
+
     // Connectivity test document
     match /test/connection {
       allow read: if true;
@@ -184,6 +214,15 @@ service cloud.firestore {
           && request.resource.data.fullName is string
           && request.resource.data.fullName.size() > 0
           && request.resource.data.fullName.size() <= 128;
+        allow delete: if isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true && memberPerms(userId).canDeletePlayers == true);
+      }
+
+      // Female scouting targets (FMInside 1-100 scale)
+      match /femaleScouts/{scoutId} {
+        allow read: if isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true);
+        allow create, update: if (isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true))
+          && isValidId(scoutId)
+          && isValidFemaleScoutPayload(userId);
         allow delete: if isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true && memberPerms(userId).canDeletePlayers == true);
       }
 

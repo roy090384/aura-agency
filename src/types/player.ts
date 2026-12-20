@@ -41,7 +41,7 @@ export type YouthCategory = 'Senior' | 'U19' | 'U17' | 'U16' | 'U15' | 'U14';
 export type TrackerCategory = 'U15' | 'U16' | 'U17' | 'U19' | 'Womans';
 export type PlayerGender = 'Female' | 'Male';
 
-export type NavigationTab = 'dashboard' | 'roster' | 'male-roster' | 'youth-matches' | 'in-talk' | 'deals' | 'alerts' | 'tracker' | 'compensation' | 'tax-calculator' | 'agent-settings';
+export type NavigationTab = 'dashboard' | 'roster' | 'male-roster' | 'youth-matches' | 'in-talk' | 'deals' | 'female-scouting' | 'alerts' | 'tracker' | 'compensation' | 'tax-calculator' | 'agent-settings';
 
 export interface AgentProfile {
   id: string;
@@ -617,4 +617,107 @@ export interface YouthMatchesApiResponse {
   daysAhead: number;
   fetchedAt: string;
 }
+
+// ==========================================
+// Female Scouting Tool (FMInside 1-100 Scale)
+// ==========================================
+
+export type ScoutPositionGroup = 'GK' | 'DEF' | 'MID' | 'FWD';
+export type BenchmarkPositionKey = 'GK' | 'CB' | 'FB' | 'DM' | 'CM' | 'AM' | 'W' | 'ST';
+export type ScoutDecisionTag = 'Shortlisted' | 'Top Priority' | 'Monitor' | 'Pass' | 'Promoted';
+
+export interface FMInsideAttributes {
+  // Technical (1-100)
+  passing: number;
+  firstTouch: number;
+  dribbling: number;
+  finishing: number;
+  crossing: number;
+  tackling: number;
+  marking: number;
+  technique: number;
+  // Mental (1-100)
+  decisions: number;
+  vision: number;
+  composure: number;
+  workRate: number;
+  positioning: number;
+  offTheBall: number;
+  anticipation: number;
+  determination: number;
+  // Physical (1-100)
+  pace: number;
+  acceleration: number;
+  stamina: number;
+  strength: number;
+  agility: number;
+  balance: number;
+  jumpingReach: number;
+  naturalFitness: number;
+  // Goalkeeping (optional, used for GK)
+  reflexes?: number;
+  handling?: number;
+  aerialReach?: number;
+  commandOfArea?: number;
+  kicking?: number;
+  oneOnOnes?: number;
+}
+
+export interface FemaleScoutTarget {
+  id: string;
+  name: string;
+  age: number;
+  birthDate?: string;
+  nationality: string;
+  countryCode?: string;
+  euPassport: boolean;
+  currentClub: string;
+  league: string;
+  position: PlayerPosition | string;
+  secondaryPosition?: string;
+  dominantFoot: 'Right' | 'Left' | 'Both';
+  heightCm?: number;
+  contractExpiryDate?: string;
+  estimatedMarketValue?: string;
+  estimatedWage?: string;
+  ovr: number; // FMInside Current Ability (1-100)
+  pot: number; // FMInside Potential Ability (1-100)
+  scaleSource?: '1-100' | '1-20';
+  fminsideUrl?: string;
+  videoUrl?: string;
+  attributes: FMInsideAttributes;
+  decisionTag: ScoutDecisionTag;
+  scoutNotes?: string;
+  userId?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface RadarAxisValues {
+  pace: number;
+  shooting: number;
+  passing: number;
+  dribbling: number;
+  defending: number;
+  physical: number;
+  mental: number;
+  technique: number;
+}
+
+export interface IsraeliPositionBenchmark {
+  key: BenchmarkPositionKey;
+  labelEn: string;
+  labelHe: string;
+  avgOvr: number;
+  top3Ovr: number;
+  avgTechnical: number;
+  avgMental: number;
+  avgPhysical: number;
+  top3Technical: number;
+  top3Mental: number;
+  top3Physical: number;
+  avgRadar: RadarAxisValues;
+  top3Radar: RadarAxisValues;
+}
+
 

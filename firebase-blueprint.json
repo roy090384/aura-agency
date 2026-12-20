@@ -199,6 +199,41 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["ownerUid", "agencyName", "updatedAt"]
+    },
+    "FemaleScoutTarget": {
+      "title": "FemaleScoutTarget",
+      "description": "Scouted female footballer rated on the FMInside 1-100 scale with attribute breakdown and Israeli Women's Premier League position comparison.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "age": { "type": "number" },
+        "birthDate": { "type": "string", "maxLength": 32 },
+        "nationality": { "type": "string", "maxLength": 64 },
+        "countryCode": { "type": "string", "maxLength": 8 },
+        "euPassport": { "type": "boolean" },
+        "currentClub": { "type": "string", "maxLength": 128 },
+        "league": { "type": "string", "maxLength": 128 },
+        "position": { "type": "string", "maxLength": 64 },
+        "secondaryPosition": { "type": "string", "maxLength": 64 },
+        "dominantFoot": { "type": "string", "maxLength": 16 },
+        "heightCm": { "type": "number" },
+        "contractExpiryDate": { "type": "string", "maxLength": 32 },
+        "estimatedMarketValue": { "type": "string", "maxLength": 64 },
+        "estimatedWage": { "type": "string", "maxLength": 64 },
+        "ovr": { "type": "number" },
+        "pot": { "type": "number" },
+        "scaleSource": { "type": "string", "maxLength": 16 },
+        "fminsideUrl": { "type": "string", "maxLength": 2048 },
+        "videoUrl": { "type": "string", "maxLength": 2048 },
+        "attributes": { "type": "object" },
+        "decisionTag": { "type": "string", "maxLength": 32 },
+        "scoutNotes": { "type": "string", "maxLength": 4096 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "age", "nationality", "currentClub", "position", "ovr", "pot", "attributes", "decisionTag", "userId"]
     }
   },
   "firestore": {
@@ -237,6 +272,10 @@
     "/workspaceDirectory/{directoryId}": {
       "schema": { "$ref": "#/entities/WorkspaceDirectory" },
       "description": "Shared CRM workspace pointer registered by the verified agency owner."
+    },
+    "/users/{userId}/femaleScouts/{scoutId}": {
+      "schema": { "$ref": "#/entities/FemaleScoutTarget" },
+      "description": "Female scouting targets rated on the FMInside 1-100 scale belonging to an authenticated user."
     }
   }
 }

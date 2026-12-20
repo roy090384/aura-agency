@@ -15,6 +15,7 @@ import {
   CalendarDays,
   Briefcase,
   Percent,
+  Crosshair,
   X
 } from 'lucide-react';
 import { Language, NavigationTab, WorkspacePermissions } from '../types/player';
@@ -28,6 +29,7 @@ interface SidebarProps {
   youthMatchesCount?: number;
   prospectCount: number;
   dealsCount?: number;
+  femaleScoutingCount?: number;
   criticalAlertsCount: number;
   upcomingBirthdaysCount?: number;
   trackedCount: number;
@@ -62,6 +64,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   youthMatchesCount,
   prospectCount,
   dealsCount = 0,
+  femaleScoutingCount = 0,
   criticalAlertsCount,
   upcomingBirthdaysCount = 0,
   trackedCount,
@@ -144,6 +147,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       count: trackedCount,
       isAlert: false,
       visible: perms.canViewPlayers || perms.canEditTracker
+    }
+  ].filter(item => item.visible);
+
+  const scoutingNavItems = [
+    {
+      id: 'female-scouting' as NavigationTab,
+      label: t.femaleScouting,
+      icon: Crosshair,
+      count: femaleScoutingCount > 0 ? femaleScoutingCount : undefined,
+      isAlert: false,
+      visible: perms.canAccessScouting
     }
   ].filter(item => item.visible);
 
@@ -350,6 +364,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
             {coreNavItems.map(renderNavButton)}
           </div>
+
+          {/* Scouting Group */}
+          {scoutingNavItems.length > 0 && (
+            <div className="space-y-1 pt-3 border-t border-slate-100 dark:border-slate-800/80">
+              {!isCollapsed && (
+                <span className="px-3 text-[11px] font-semibold text-slate-400 dark:text-slate-500 block mb-1.5">
+                  {isHe ? 'סקאוטינג' : 'Scouting'}
+                </span>
+              )}
+              {scoutingNavItems.map(renderNavButton)}
+            </div>
+          )}
 
           {/* Tools & Admin Group */}
           {toolsNavItems.length > 0 && (

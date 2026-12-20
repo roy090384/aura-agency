@@ -17,6 +17,7 @@ import {
   TalkProspect,
   TrackedPlayer,
   ForeignProspect,
+  FemaleScoutTarget,
   AgentProfile,
   Currency,
   Language,
@@ -391,6 +392,54 @@ export async function saveForeignProspectToFirestore(userId: string, prospect: F
 export async function deleteForeignProspectFromFirestore(userId: string, prospectId: string) {
   const path = `users/${userId}/foreignProspects/${prospectId}`;
   const docRef = doc(db, 'users', userId, 'foreignProspects', prospectId);
+  await executeFirestoreWrite(path, OperationType.DELETE, () => deleteDoc(docRef));
+}
+
+/**
+ * Real-time subscription to user's female scouting targets (FMInside 1-100 scale)
+ */
+export function subscribeToFemaleScouts(
+  userId: string,
+  onUpdate: (targets: FemaleScoutTarget[]) => void,
+  onError?: (err: any) => void
+) {
+  const path = `users/${userId}/femaleScouts`;
+  const colRef = collection(db, 'users', userId, 'femaleScouts');
+  const q = query(colRef);
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: FemaleScoutTarget[] = [];
+      snapshot.forEach((docSnap) => {
+        items.push(docSnap.data() as FemaleScoutTarget);
+      });
+      onUpdate(items);
+    },
+    (error) => {
+      handleSnapshotError(error, path, onError);
+    }
+  );
+}
+
+/**
+ * Save or update female scouting target in Firestore
+ */
+export async function saveFemaleScoutToFirestore(userId: string, target: FemaleScoutTarget) {
+  const path = `users/${userId}/femaleScouts/${target.id}`;
+  const docRef = doc(db, 'users', userId, 'femaleScouts', target.id);
+  const dataToSave = stripUndefined({ ...target, userId });
+  await executeFirestoreWrite(path, OperationType.WRITE, () =>
+    setDoc(docRef, dataToSave, { merge: true })
+  );
+}
+
+/**
+ * Delete female scouting target from Firestore
+ */
+export async function deleteFemaleScoutFromFirestore(userId: string, scoutId: string) {
+  const path = `users/${userId}/femaleScouts/${scoutId}`;
+  const docRef = doc(db, 'users', userId, 'femaleScouts', scoutId);
   await executeFirestoreWrite(path, OperationType.DELETE, () => deleteDoc(docRef));
 }
 

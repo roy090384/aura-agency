@@ -4,6 +4,7 @@ import {
   TalkProspect,
   TalkStage,
   ForeignProspect,
+  FemaleScoutTarget,
   ConversationLog,
   YouthCategory,
   AgentProfile,
@@ -27,6 +28,10 @@ import {
   findMatchingTrackedPlayer,
   syncExistingTrackedPlayersWithRosters
 } from './utils/trainingAgreementSync';
+import {
+  scoutToTalkProspectDraft,
+  scoutToForeignProspectDraft
+} from './utils/fmInsideScouting';
 import { TRANSLATIONS } from './translations/translations';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
@@ -39,6 +44,7 @@ import { AgentSettingsView } from './components/AgentSettingsView';
 import { PlayerTrackerView } from './components/PlayerTrackerView';
 import { TrainingCompensationView } from './components/TrainingCompensationView';
 import { TaxCalculatorView } from './components/TaxCalculatorView';
+import { FemaleScoutingView } from './components/FemaleScoutingView';
 import { YouthMatchesView } from './components/YouthMatchesView';
 import { AddTrackedPlayerModal } from './components/AddTrackedPlayerModal';
 import { ManualMinutesModal } from './components/ManualMinutesModal';
@@ -81,6 +87,9 @@ import {
   subscribeToForeignProspects,
   saveForeignProspectToFirestore,
   deleteForeignProspectFromFirestore,
+  subscribeToFemaleScouts,
+  saveFemaleScoutToFirestore,
+  deleteFemaleScoutFromFirestore,
   subscribeToAgents,
   saveAgentsToFirestore,
   subscribeToPreferences,
@@ -210,6 +219,17 @@ export default function App() {
       if (stored) return JSON.parse(stored);
     } catch (e) {
       console.error('Failed to load foreign prospects from storage', e);
+    }
+    return [];
+  });
+
+  // User-owned Female Scouting Targets (FMInside 1-100 scale)
+  const [femaleScouts, setFemaleScouts] = useState<FemaleScoutTarget[]>(() => {
+    try {
+      const stored = localStorage.getItem('aura_female_scouts_v1');
+      if (stored) return JSON.parse(stored);
+    } catch (e) {
+      console.error('Failed to load female scouts from storage', e);
     }
     return [];
   });
@@ -366,6 +386,7 @@ export default function App() {
       | 'multiple_mixed_players'
       | 'single_prospect'
       | 'single_foreign_prospect'
+      | 'single_female_scout'
       | 'single_tracked'
       | 'multiple_tracked';
     player?: Player;
@@ -374,6 +395,7 @@ export default function App() {
     maleIds?: string[];
     prospect?: TalkProspect;
     foreignProspect?: ForeignProspect;
+    femaleScout?: FemaleScoutTarget;
     trackedPlayer?: TrackedPlayer;
     trackedIds?: string[];
   }>({
@@ -440,7 +462,7 @@ export default function App() {
 
   // Keep activeTab valid for current user permissions & sync unified roster division
   useEffect(() => {
-    if ((activeTab === 'in-talk' || activeTab === 'deals') && !permissions.canAccessScouting) {
+    if ((activeTab === 'in-talk' || activeTab === 'deals' || activeTab === 'female-scouting') && !permissions.canAccessScouting) {
       setActiveTab('dashboard');
     } else if (
       (activeTab === 'roster' || activeTab === 'male-roster' || activeTab === 'alerts' || activeTab === 'compensation') &&
@@ -507,6 +529,16 @@ export default function App() {
       console.error('Failed to save foreign prospects', e);
     }
   }, [foreignProspects, accessStatus]);
+
+  // Persist female scouting targets
+  useEffect(() => {
+    if (accessStatus !== 'local' && accessStatus !== 'owner') return;
+    try {
+      localStorage.setItem('aura_female_scouts_v1', JSON.stringify(femaleScouts));
+    } catch (e) {
+      console.error('Failed to save female scouts', e);
+    }
+  }, [femaleScouts, accessStatus]);
 
   // Persist agent directory settings
   useEffect(() => {
@@ -615,6 +647,7 @@ export default function App() {
             setMalePlayers([]);
             setProspects([]);
             setForeignProspects([]);
+            setFemaleScouts([]);
             setTrackedPlayers([]);
           }
 
@@ -639,6 +672,7 @@ export default function App() {
           setMalePlayers([]);
           setProspects([]);
           setForeignProspects([]);
+          setFemaleScouts([]);
           setTrackedPlayers([]);
         }
       } catch (err) {
@@ -668,6 +702,7 @@ export default function App() {
     let unsubProspects: (() => void) | undefined;
     let unsubTracked: (() => void) | undefined;
     let unsubForeign: (() => void) | undefined;
+    let unsubFemaleScouts: (() => void) | undefined;
     let unsubAgents: (() => void) | undefined;
     let unsubWorkspacePrefs: (() => void) | undefined;
     let unsubPersonalPrefs: (() => void) | undefined;
@@ -707,9 +742,17 @@ export default function App() {
         },
         handleBackgroundQuotaError
       );
+      unsubFemaleScouts = subscribeToFemaleScouts(
+        workspaceUid,
+        (remoteScouts) => {
+          setFemaleScouts(remoteScouts);
+        },
+        handleBackgroundQuotaError
+      );
     } else {
       setProspects([]);
       setForeignProspects([]);
+      setFemaleScouts([]);
     }
 
     if (permissions.canViewPlayers || permissions.canEditTracker) {
@@ -780,6 +823,7 @@ export default function App() {
       if (unsubProspects) unsubProspects();
       if (unsubTracked) unsubTracked();
       if (unsubForeign) unsubForeign();
+      if (unsubFemaleScouts) unsubFemaleScouts();
       if (unsubAgents) unsubAgents();
       if (unsubWorkspacePrefs) unsubWorkspacePrefs();
       if (unsubPersonalPrefs) unsubPersonalPrefs();
@@ -1420,6 +1464,15 @@ export default function App() {
     });
   };
 
+  const handleRequestDeleteFemaleScout = (femaleScout: FemaleScoutTarget) => {
+    if (currentUser && (!permissions.canAccessScouting || !permissions.canDeletePlayers)) return;
+    setDeleteTarget({
+      isOpen: true,
+      type: 'single_female_scout',
+      femaleScout
+    });
+  };
+
   const handleConfirmDelete = () => {
     if (currentUser && !permissions.canDeletePlayers) return;
     if (deleteTarget.type === 'single_player' && deleteTarget.player) {
@@ -1491,6 +1544,13 @@ export default function App() {
         deleteForeignProspectFromFirestore(workspaceUid, pid).catch(handleBackgroundQuotaError);
       }
       showToast(language === 'he' ? 'השחקנית הזרה הוסרה מרשימת המעקב.' : 'Foreign prospect removed from pipeline.');
+    } else if (deleteTarget.type === 'single_female_scout' && deleteTarget.femaleScout) {
+      const sid = deleteTarget.femaleScout.id;
+      setFemaleScouts(prev => prev.filter(s => s.id !== sid));
+      if (currentUser && workspaceUid) {
+        deleteFemaleScoutFromFirestore(workspaceUid, sid).catch(handleBackgroundQuotaError);
+      }
+      showToast(language === 'he' ? 'השחקנית הוסרה מרשימת הסקאוטינג.' : 'Scout target removed.');
     } else if (deleteTarget.type === 'single_tracked' && deleteTarget.trackedPlayer) {
       if (currentUser && !permissions.canEditTracker) return;
       const pid = deleteTarget.trackedPlayer.id;
@@ -1774,6 +1834,64 @@ export default function App() {
       : `Foreign prospect "${savedForeign.fullName}" saved successfully.`);
   };
 
+  // Handlers for Female Scouting (FMInside 1-100)
+  const handleSaveFemaleScout = (savedTarget: FemaleScoutTarget) => {
+    if (currentUser && !permissions.canAccessScouting) return;
+    setFemaleScouts(prev => {
+      const idx = prev.findIndex(s => s.id === savedTarget.id);
+      if (idx >= 0) {
+        const updated = [...prev];
+        updated[idx] = savedTarget;
+        return updated;
+      }
+      return [savedTarget, ...prev];
+    });
+    if (currentUser && workspaceUid) {
+      saveFemaleScoutToFirestore(workspaceUid, savedTarget).catch(handleBackgroundQuotaError);
+    }
+    showToast(language === 'he'
+      ? `"${savedTarget.name}" נשמרה ברשימת הסקאוטינג.`
+      : `"${savedTarget.name}" saved to Female Scouting.`);
+  };
+
+  const handleSaveBatchFemaleScouts = (batch: FemaleScoutTarget[]) => {
+    if (currentUser && !permissions.canAccessScouting) return;
+    setFemaleScouts(prev => [...batch, ...prev]);
+    if (currentUser && workspaceUid) {
+      batch.forEach(item => {
+        saveFemaleScoutToFirestore(workspaceUid, item).catch(handleBackgroundQuotaError);
+      });
+    }
+    showToast(language === 'he'
+      ? `${batch.length} שחקניות נוספו לרשימת הסקאוטינג.`
+      : `${batch.length} targets added to Female Scouting.`);
+  };
+
+  const handlePromoteScoutToRecruitment = (target: FemaleScoutTarget) => {
+    if (currentUser && !permissions.canAccessScouting) return;
+    const draft = scoutToTalkProspectDraft(target, language);
+    setProspects(prev => [draft, ...prev]);
+    if (currentUser && workspaceUid) {
+      saveProspectToFirestore(workspaceUid, draft).catch(handleBackgroundQuotaError);
+    }
+    const updatedTarget: FemaleScoutTarget = { ...target, decisionTag: 'Promoted', updatedAt: new Date().toISOString() };
+    handleSaveFemaleScout(updatedTarget);
+    showToast(language === 'he'
+      ? `"${target.name}" הועברה לצינור הגיוס.`
+      : `"${target.name}" promoted to Recruitment.`);
+  };
+
+  const handlePromoteScoutToDeals = (target: FemaleScoutTarget) => {
+    if (currentUser && !permissions.canAccessScouting) return;
+    const draft = scoutToForeignProspectDraft(target);
+    handleSaveForeignProspect(draft);
+    const updatedTarget: FemaleScoutTarget = { ...target, decisionTag: 'Promoted', updatedAt: new Date().toISOString() };
+    handleSaveFemaleScout(updatedTarget);
+    showToast(language === 'he'
+      ? `"${target.name}" הועברה ללוח העסקאות.`
+      : `"${target.name}" promoted to Deals.`);
+  };
+
   const handleAddConversationLog = (prospectId: string, newLog: ConversationLog) => {
     if (currentUser && !permissions.canAccessScouting) return;
     let updatedProspect: TalkProspect | undefined;
@@ -1990,6 +2108,7 @@ export default function App() {
         youthMatchesCount={maleYouthMatchesCount}
         prospectCount={prospects.length}
         dealsCount={foreignProspects.length}
+        femaleScoutingCount={femaleScouts.length}
         criticalAlertsCount={criticalAlertsCount}
         upcomingBirthdaysCount={upcomingBirthdaysCount}
         trackedCount={trackedPlayers.length}
@@ -2288,6 +2407,19 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'female-scouting' && permissions.canAccessScouting && (
+          <FemaleScoutingView
+            targets={femaleScouts}
+            onSaveTarget={handleSaveFemaleScout}
+            onSaveBatchTargets={handleSaveBatchFemaleScouts}
+            onDeleteTarget={handleRequestDeleteFemaleScout}
+            onPromoteToRecruitment={handlePromoteScoutToRecruitment}
+            onPromoteToDeals={handlePromoteScoutToDeals}
+            canDeletePlayers={permissions.canDeletePlayers}
+            language={language}
+          />
+        )}
+
         {activeTab === 'alerts' && permissions.canViewPlayers && (
           <AlertsHubView
             femalePlayers={players}
@@ -2445,6 +2577,12 @@ export default function App() {
                 name: deleteTarget.foreignProspect.fullName,
                 clubName: deleteTarget.foreignProspect.currentClub,
                 position: deleteTarget.foreignProspect.primaryPosition
+              }
+            : deleteTarget.femaleScout
+            ? {
+                name: deleteTarget.femaleScout.name,
+                clubName: deleteTarget.femaleScout.currentClub,
+                position: deleteTarget.femaleScout.position
               }
             : undefined)
         }
