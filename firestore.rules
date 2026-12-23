@@ -55,6 +55,9 @@ service cloud.firestore {
         && (!('assignedAgent' in data) || (data.assignedAgent is string && data.assignedAgent.size() <= 128))
         && (!('isOnLoan' in data) || data.isOnLoan is bool)
         && (!('loanClubName' in data) || (data.loanClubName is string && data.loanClubName.size() <= 128))
+        && (!('archiveReason' in data) || (data.archiveReason is string && data.archiveReason.size() <= 1024))
+        && (!('archivedAt' in data) || (data.archivedAt is string && data.archivedAt.size() <= 32))
+        && (!('previousStatus' in data) || (data.previousStatus is string && data.previousStatus.size() <= 32))
         && (!('trainingAgreement' in data) || (
           data.trainingAgreement is map
           && (!('releaseClubs' in data.trainingAgreement) || (data.trainingAgreement.releaseClubs is list && data.trainingAgreement.releaseClubs.size() <= 25))
@@ -108,6 +111,34 @@ service cloud.firestore {
         && (!('scoutNotes' in data) || (data.scoutNotes is string && data.scoutNotes.size() <= 4096))
         && (!('fminsideUrl' in data) || (data.fminsideUrl is string && data.fminsideUrl.size() <= 2048))
         && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 2048));
+    }
+
+    function isValidMaleScoutPayload(userId) {
+      let data = request.resource.data;
+      return data.userId == userId
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 128
+        && data.birthYearOrAge is string
+        && data.birthYearOrAge.size() <= 64
+        && data.position is string
+        && data.position.size() <= 64
+        && data.clubAndLeague is string
+        && data.clubAndLeague.size() <= 160
+        && data.scoutingReason is string
+        && data.scoutingReason.size() <= 512
+        && data.agentIndication is string
+        && data.agentIndication.size() <= 240
+        && data.agentCategory in ['not_mentioned', 'tm_blank', 'needs_verification', 'has_agent']
+        && (!('sourceTitle' in data) || (data.sourceTitle is string && data.sourceTitle.size() <= 160))
+        && data.sourceUrl is string
+        && data.sourceUrl.size() <= 2048
+        && data.sourceVerified is bool
+        && data.decisionTag in ['Lead', 'Verify Agent', 'Watchlist', 'Top Priority', 'Has Agent', 'Pass', 'Promoted']
+        && data.createdAt is string
+        && data.createdAt.size() <= 64
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 4096));
     }
 
     // Connectivity test document
@@ -223,6 +254,15 @@ service cloud.firestore {
         allow create, update: if (isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true))
           && isValidId(scoutId)
           && isValidFemaleScoutPayload(userId);
+        allow delete: if isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true && memberPerms(userId).canDeletePlayers == true);
+      }
+
+      // Israeli male scouting leads (ages 13-22, verified sources & agent checks)
+      match /maleScouts/{scoutId} {
+        allow read: if isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true);
+        allow create, update: if (isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true))
+          && isValidId(scoutId)
+          && isValidMaleScoutPayload(userId);
         allow delete: if isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true && memberPerms(userId).canDeletePlayers == true);
       }
 

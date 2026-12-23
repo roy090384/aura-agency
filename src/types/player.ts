@@ -41,7 +41,7 @@ export type YouthCategory = 'Senior' | 'U19' | 'U17' | 'U16' | 'U15' | 'U14';
 export type TrackerCategory = 'U15' | 'U16' | 'U17' | 'U19' | 'Womans';
 export type PlayerGender = 'Female' | 'Male';
 
-export type NavigationTab = 'dashboard' | 'roster' | 'male-roster' | 'youth-matches' | 'in-talk' | 'deals' | 'female-scouting' | 'alerts' | 'tracker' | 'compensation' | 'tax-calculator' | 'agent-settings';
+export type NavigationTab = 'dashboard' | 'roster' | 'male-roster' | 'youth-matches' | 'in-talk' | 'deals' | 'female-scouting' | 'male-scouting' | 'alerts' | 'tracker' | 'compensation' | 'tax-calculator' | 'agent-settings';
 
 export interface AgentProfile {
   id: string;
@@ -279,6 +279,9 @@ export interface Player {
   contractExpiryDate: string; // YYYY-MM-DD
   joinedCurrentClubDate?: string; // YYYY-MM-DD or YYYY-MM
   status: PlayerStatus;
+  archiveReason?: string; // What happened when marked Retired / Left Agency
+  archivedAt?: string;    // YYYY-MM-DD when moved to archive
+  previousStatus?: PlayerStatus; // Last active status before archiving (for clean restore)
   marketValue: string; // e.g. "€450,000" or auto-synced ILS string
   marketValueManual?: boolean; // true only if user manually overrode Market Valuation for a player > 17
   agencyFeePct: number; // e.g. 10%
@@ -719,5 +722,40 @@ export interface IsraeliPositionBenchmark {
   avgRadar: RadarAxisValues;
   top3Radar: RadarAxisValues;
 }
+
+export type MaleScoutAgentCategory =
+  | 'not_mentioned'
+  | 'tm_blank'
+  | 'needs_verification'
+  | 'has_agent';
+
+export type MaleScoutDecisionTag =
+  | 'Lead'
+  | 'Verify Agent'
+  | 'Watchlist'
+  | 'Top Priority'
+  | 'Has Agent'
+  | 'Pass'
+  | 'Promoted';
+
+export interface MaleScoutTarget {
+  id: string;
+  name: string;
+  birthYearOrAge: string;
+  position: string;
+  clubAndLeague: string;
+  scoutingReason: string;
+  agentIndication: string;
+  agentCategory: MaleScoutAgentCategory;
+  sourceTitle: string;
+  sourceUrl: string;
+  sourceVerified: boolean;
+  decisionTag: MaleScoutDecisionTag;
+  notes?: string;
+  userId?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 
 

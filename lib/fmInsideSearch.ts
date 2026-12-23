@@ -605,8 +605,12 @@ export async function searchFMInsidePlayers(rawFilters: FMInsideSearchFilters): 
     searchCache.set(cacheKey, { expiresAt: now + CACHE_TTL_MS, payload });
     return payload;
   } catch (err: any) {
-    console.error('Error in searchFMInsidePlayers:', err);
+    const status = err?.status ?? err?.code ?? '';
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const shortMsg = rawMsg.replace(/[\r\n]+/g, ' ').slice(0, 220);
+
     if (isQuotaError(err)) {
+      console.warn(`[fminside-search] quota limit reached (${status || 429}): ${shortMsg}`);
       quotaCooldownUntil = Date.now() + COOLDOWN_MS;
       return {
         players: [],
@@ -622,11 +626,16 @@ export async function searchFMInsidePlayers(rawFilters: FMInsideSearchFilters): 
         hasMore: false,
       };
     }
+
+    console.warn(`[fminside-search] search failed (${status || 'error'}): ${shortMsg}`);
     return {
       players: [],
       sources: [],
       cached: false,
-      errorMessage: 'Could not complete live automated FMInside search right now. Use the pre-filtered FMInside search link below or paste a profile directly.',
+      errorMessage:
+        status === 400 || status === 403
+          ? 'The server search API key was rejected or lacks permission. Check GEMINI_API_KEY in your host settings, or use the direct FMInside search link below.'
+          : 'Could not complete live automated FMInside search right now. Use the pre-filtered FMInside search link below or paste a profile directly.',
       directSearchUrl,
       googleSiteSearchUrl,
       fetchedAt: new Date().toISOString(),

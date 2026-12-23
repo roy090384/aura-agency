@@ -16,6 +16,7 @@ import {
   Briefcase,
   Percent,
   Crosshair,
+  UsersRound,
   X
 } from 'lucide-react';
 import { Language, NavigationTab, WorkspacePermissions } from '../types/player';
@@ -30,6 +31,7 @@ interface SidebarProps {
   prospectCount: number;
   dealsCount?: number;
   femaleScoutingCount?: number;
+  maleScoutingCount?: number;
   criticalAlertsCount: number;
   upcomingBirthdaysCount?: number;
   trackedCount: number;
@@ -65,6 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   prospectCount,
   dealsCount = 0,
   femaleScoutingCount = 0,
+  maleScoutingCount = 0,
   criticalAlertsCount,
   upcomingBirthdaysCount = 0,
   trackedCount,
@@ -156,6 +159,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: t.femaleScouting,
       icon: Crosshair,
       count: femaleScoutingCount > 0 ? femaleScoutingCount : undefined,
+      isAlert: false,
+      visible: perms.canAccessScouting
+    },
+    {
+      id: 'male-scouting' as NavigationTab,
+      label: t.maleScouting,
+      icon: UsersRound,
+      count: maleScoutingCount > 0 ? maleScoutingCount : undefined,
       isAlert: false,
       visible: perms.canAccessScouting
     }

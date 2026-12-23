@@ -5,6 +5,7 @@ import {
   TalkStage,
   ForeignProspect,
   FemaleScoutTarget,
+  MaleScoutTarget,
   ConversationLog,
   YouthCategory,
   AgentProfile,
@@ -16,7 +17,8 @@ import {
   TrainingAgreementData,
   TeamMemberRule,
   WorkspacePermissions,
-  getPlayerPlayingClubName
+  getPlayerPlayingClubName,
+  isPlayerActiveInAgency
 } from './types/player';
 import { INITIAL_PLAYERS, INITIAL_PROSPECTS } from './data/mockPlayers';
 import { INITIAL_TRACKED_PLAYERS } from './data/mockTrackedPlayers';
@@ -45,6 +47,7 @@ import { PlayerTrackerView } from './components/PlayerTrackerView';
 import { TrainingCompensationView } from './components/TrainingCompensationView';
 import { TaxCalculatorView } from './components/TaxCalculatorView';
 import { FemaleScoutingView } from './components/FemaleScoutingView';
+import { MaleScoutingView, maleScoutToTalkProspectDraft } from './components/MaleScoutingView';
 import { YouthMatchesView } from './components/YouthMatchesView';
 import { AddTrackedPlayerModal } from './components/AddTrackedPlayerModal';
 import { ManualMinutesModal } from './components/ManualMinutesModal';
@@ -55,6 +58,7 @@ import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { ConversationLogModal } from './components/ConversationLogModal';
 import { QuickExtendModal } from './components/QuickExtendModal';
 import { PlayerDetailModal } from './components/PlayerDetailModal';
+import { ArchivePlayerModal } from './components/ArchivePlayerModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { AuthModal } from './components/AuthModal';
 import { LoginPortalView } from './components/LoginPortalView';
@@ -90,6 +94,9 @@ import {
   subscribeToFemaleScouts,
   saveFemaleScoutToFirestore,
   deleteFemaleScoutFromFirestore,
+  subscribeToMaleScouts,
+  saveMaleScoutToFirestore,
+  deleteMaleScoutFromFirestore,
   subscribeToAgents,
   saveAgentsToFirestore,
   subscribeToPreferences,
@@ -234,6 +241,17 @@ export default function App() {
     return [];
   });
 
+  // User-owned Israeli Male Scouting Leads (ages 13-22, verified sources)
+  const [maleScouts, setMaleScouts] = useState<MaleScoutTarget[]>(() => {
+    try {
+      const stored = localStorage.getItem('aura_male_scouts_v1');
+      if (stored) return JSON.parse(stored);
+    } catch (e) {
+      console.error('Failed to load male scouts from storage', e);
+    }
+    return [];
+  });
+
   // Agency Agents Directory State (Roy Shpitalnik & Aviv Kamara)
   const [agents, setAgents] = useState<AgentProfile[]>(() => {
     try {
@@ -370,6 +388,15 @@ export default function App() {
   const [detailPlayerRosterType, setDetailPlayerRosterType] = useState<'female' | 'male'>('female');
   const [quickExtendPlayer, setQuickExtendPlayer] = useState<Player | null>(null);
   const [quickExtendRosterType, setQuickExtendRosterType] = useState<'female' | 'male'>('female');
+  const [archiveTarget, setArchiveTarget] = useState<{
+    isOpen: boolean;
+    player: Player | null;
+    rosterType: 'female' | 'male';
+  }>({
+    isOpen: false,
+    player: null,
+    rosterType: 'female'
+  });
 
   // Cloud Database Authentication & Diagnostic Modal
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -387,6 +414,7 @@ export default function App() {
       | 'single_prospect'
       | 'single_foreign_prospect'
       | 'single_female_scout'
+      | 'single_male_scout'
       | 'single_tracked'
       | 'multiple_tracked';
     player?: Player;
@@ -396,6 +424,7 @@ export default function App() {
     prospect?: TalkProspect;
     foreignProspect?: ForeignProspect;
     femaleScout?: FemaleScoutTarget;
+    maleScout?: MaleScoutTarget;
     trackedPlayer?: TrackedPlayer;
     trackedIds?: string[];
   }>({
@@ -462,7 +491,7 @@ export default function App() {
 
   // Keep activeTab valid for current user permissions & sync unified roster division
   useEffect(() => {
-    if ((activeTab === 'in-talk' || activeTab === 'deals' || activeTab === 'female-scouting') && !permissions.canAccessScouting) {
+    if ((activeTab === 'in-talk' || activeTab === 'deals' || activeTab === 'female-scouting' || activeTab === 'male-scouting') && !permissions.canAccessScouting) {
       setActiveTab('dashboard');
     } else if (
       (activeTab === 'roster' || activeTab === 'male-roster' || activeTab === 'alerts' || activeTab === 'compensation') &&
@@ -539,6 +568,16 @@ export default function App() {
       console.error('Failed to save female scouts', e);
     }
   }, [femaleScouts, accessStatus]);
+
+  // Persist male scouting leads
+  useEffect(() => {
+    if (accessStatus !== 'local' && accessStatus !== 'owner') return;
+    try {
+      localStorage.setItem('aura_male_scouts_v1', JSON.stringify(maleScouts));
+    } catch (e) {
+      console.error('Failed to save male scouts', e);
+    }
+  }, [maleScouts, accessStatus]);
 
   // Persist agent directory settings
   useEffect(() => {
@@ -648,6 +687,7 @@ export default function App() {
             setProspects([]);
             setForeignProspects([]);
             setFemaleScouts([]);
+            setMaleScouts([]);
             setTrackedPlayers([]);
           }
 
@@ -673,6 +713,7 @@ export default function App() {
           setProspects([]);
           setForeignProspects([]);
           setFemaleScouts([]);
+          setMaleScouts([]);
           setTrackedPlayers([]);
         }
       } catch (err) {
@@ -703,6 +744,7 @@ export default function App() {
     let unsubTracked: (() => void) | undefined;
     let unsubForeign: (() => void) | undefined;
     let unsubFemaleScouts: (() => void) | undefined;
+    let unsubMaleScouts: (() => void) | undefined;
     let unsubAgents: (() => void) | undefined;
     let unsubWorkspacePrefs: (() => void) | undefined;
     let unsubPersonalPrefs: (() => void) | undefined;
@@ -749,10 +791,18 @@ export default function App() {
         },
         handleBackgroundQuotaError
       );
+      unsubMaleScouts = subscribeToMaleScouts(
+        workspaceUid,
+        (remoteMaleScouts) => {
+          setMaleScouts(remoteMaleScouts);
+        },
+        handleBackgroundQuotaError
+      );
     } else {
       setProspects([]);
       setForeignProspects([]);
       setFemaleScouts([]);
+      setMaleScouts([]);
     }
 
     if (permissions.canViewPlayers || permissions.canEditTracker) {
@@ -824,6 +874,7 @@ export default function App() {
       if (unsubTracked) unsubTracked();
       if (unsubForeign) unsubForeign();
       if (unsubFemaleScouts) unsubFemaleScouts();
+      if (unsubMaleScouts) unsubMaleScouts();
       if (unsubAgents) unsubAgents();
       if (unsubWorkspacePrefs) unsubWorkspacePrefs();
       if (unsubPersonalPrefs) unsubPersonalPrefs();
@@ -1002,19 +1053,29 @@ export default function App() {
     }
   };
 
-  // Unified contract alerts across both Female and Male rosters (expiring <= 30 days or expired)
+  // Active (non-archived) players across both divisions for counts, alerts, and birthdays
+  const activeFemalePlayers = useMemo(
+    () => players.filter(p => isPlayerActiveInAgency(p)),
+    [players]
+  );
+  const activeMalePlayers = useMemo(
+    () => malePlayers.filter(p => isPlayerActiveInAgency(p)),
+    [malePlayers]
+  );
+
+  // Unified contract alerts across both active Female and Male rosters (expiring <= 30 days or expired)
   const criticalAlertsCount =
-    players.filter(p => getContractDaysRemaining(p.contractExpiryDate) <= 30).length +
-    malePlayers.filter(p => getContractDaysRemaining(p.contractExpiryDate) <= 30).length;
+    activeFemalePlayers.filter(p => getContractDaysRemaining(p.contractExpiryDate) <= 30).length +
+    activeMalePlayers.filter(p => getContractDaysRemaining(p.contractExpiryDate) <= 30).length;
 
-  // Unified upcoming birthdays across both Female and Male rosters (next 30 days)
+  // Unified upcoming birthdays across both active Female and Male rosters (next 30 days)
   const upcomingBirthdaysCount =
-    getUpcomingBirthdays(players, 30).length +
-    getUpcomingBirthdays(malePlayers, 30).length;
+    getUpcomingBirthdays(activeFemalePlayers, 30).length +
+    getUpcomingBirthdays(activeMalePlayers, 30).length;
 
-  // Male Youth Roster count (U14-U19) for Sidebar Youth Matches badge
+  // Male Youth Roster count (U14-U19, active only) for Sidebar Youth Matches badge
   const maleYouthMatchesCount = useMemo(() => {
-    return malePlayers.filter(p => {
+    return activeMalePlayers.filter(p => {
       if (
         p.youthCategory === 'U14' ||
         p.youthCategory === 'U15' ||
@@ -1027,7 +1088,7 @@ export default function App() {
       if (p.youthCategory === 'Senior') return false;
       return typeof p.age === 'number' && p.age >= 12 && p.age <= 19;
     }).length;
-  }, [malePlayers]);
+  }, [activeMalePlayers]);
 
   // Agent settings save handler (Owner only)
   const handleSaveAgents = (updatedAgents: AgentProfile[]) => {
@@ -1200,6 +1261,100 @@ export default function App() {
     showToast(language === 'he' 
       ? `פרטי השחקנית "${savedPlayer.name}" נשמרו בהצלחה.` 
       : `Player "${savedPlayer.name}" representation saved successfully.`);
+  };
+
+  // Archive (Left Agency / Retired) & Restore handlers
+  const handleRequestArchivePlayer = (player: Player, rosterType: 'female' | 'male') => {
+    if (currentUser && !permissions.canEditPlayers) return;
+    setArchiveTarget({ isOpen: true, player, rosterType });
+  };
+
+  const handleConfirmArchivePlayer = (
+    player: Player,
+    rosterType: 'female' | 'male',
+    nextStatus: 'Left Agency' | 'Retired',
+    archiveReason: string,
+    archivedAt: string
+  ) => {
+    if (currentUser && !permissions.canEditPlayers) return;
+    const wasAlreadyArchived = !isPlayerActiveInAgency(player);
+    const updatedPlayer: Player = {
+      ...player,
+      status: nextStatus,
+      archiveReason: archiveReason.trim().slice(0, 1024),
+      archivedAt: archivedAt.trim() || new Date().toISOString().split('T')[0],
+      previousStatus: wasAlreadyArchived ? player.previousStatus || 'Active' : player.status
+    };
+
+    if (rosterType === 'male') {
+      setMalePlayers(prev => prev.map(p => (p.id === updatedPlayer.id ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        saveMalePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    } else {
+      setPlayers(prev => prev.map(p => (p.id === updatedPlayer.id ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        savePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    }
+
+    if (detailPlayer?.id === updatedPlayer.id) {
+      setDetailPlayer(null);
+    }
+
+    showToast(
+      language === 'he'
+        ? wasAlreadyArchived
+          ? `פרטי הארכיון של "${updatedPlayer.name}" עודכנו.`
+          : `"${updatedPlayer.name}" הועבר/ה לארכיון והוסתר/ה מהרשימה הפעילה.`
+        : wasAlreadyArchived
+        ? `Archive details updated for "${updatedPlayer.name}".`
+        : `"${updatedPlayer.name}" moved to Archive and hidden from the active roster.`
+    );
+  };
+
+  const handleRestoreArchivedPlayer = (player: Player, rosterType: 'female' | 'male') => {
+    if (currentUser && !permissions.canEditPlayers) return;
+    const todayIso = new Date().toISOString().split('T')[0];
+    const restoredStatus =
+      player.previousStatus && isPlayerActiveInAgency({ status: player.previousStatus })
+        ? player.previousStatus
+        : 'Active';
+    const historyLine =
+      language === 'he'
+        ? `[חזר/ה לסוכנות ${todayIso}] ארכיון קודם (${player.status}${player.archivedAt ? `, ${player.archivedAt}` : ''}): ${player.archiveReason || 'ללא פירוט'}`
+        : `[Returned to agency ${todayIso}] Previous archive (${player.status}${player.archivedAt ? `, ${player.archivedAt}` : ''}): ${player.archiveReason || 'No note'}`;
+    const existingNotes = (player.notes || '').trim();
+    const restoredPlayer: Player = {
+      ...player,
+      status: restoredStatus,
+      archiveReason: '',
+      archivedAt: '',
+      previousStatus: undefined,
+      notes: (existingNotes ? `${historyLine}\n\n${existingNotes}` : historyLine).slice(0, 4096)
+    };
+
+    if (rosterType === 'male') {
+      setMalePlayers(prev => prev.map(p => (p.id === restoredPlayer.id ? restoredPlayer : p)));
+      if (currentUser && workspaceUid) {
+        saveMalePlayerToFirestore(workspaceUid, restoredPlayer).catch(handleBackgroundQuotaError);
+      }
+    } else {
+      setPlayers(prev => prev.map(p => (p.id === restoredPlayer.id ? restoredPlayer : p)));
+      if (currentUser && workspaceUid) {
+        savePlayerToFirestore(workspaceUid, restoredPlayer).catch(handleBackgroundQuotaError);
+      }
+    }
+
+    if (detailPlayer?.id === restoredPlayer.id) {
+      setDetailPlayer(restoredPlayer);
+    }
+
+    showToast(
+      language === 'he'
+        ? `"${restoredPlayer.name}" הוחזר/ה לסגל הפעיל. תיעוד העבר נשמר בהערות.`
+        : `"${restoredPlayer.name}" restored to the active roster. Previous archive note saved in Notes.`
+    );
   };
 
   // Manual one-click sync of Male & Female Rosters to existing Player Tracker players (never adds new players)
@@ -1473,6 +1628,15 @@ export default function App() {
     });
   };
 
+  const handleRequestDeleteMaleScout = (maleScout: MaleScoutTarget) => {
+    if (currentUser && (!permissions.canAccessScouting || !permissions.canDeletePlayers)) return;
+    setDeleteTarget({
+      isOpen: true,
+      type: 'single_male_scout',
+      maleScout
+    });
+  };
+
   const handleConfirmDelete = () => {
     if (currentUser && !permissions.canDeletePlayers) return;
     if (deleteTarget.type === 'single_player' && deleteTarget.player) {
@@ -1551,6 +1715,13 @@ export default function App() {
         deleteFemaleScoutFromFirestore(workspaceUid, sid).catch(handleBackgroundQuotaError);
       }
       showToast(language === 'he' ? 'השחקנית הוסרה מרשימת הסקאוטינג.' : 'Scout target removed.');
+    } else if (deleteTarget.type === 'single_male_scout' && deleteTarget.maleScout) {
+      const sid = deleteTarget.maleScout.id;
+      setMaleScouts(prev => prev.filter(s => s.id !== sid));
+      if (currentUser && workspaceUid) {
+        deleteMaleScoutFromFirestore(workspaceUid, sid).catch(handleBackgroundQuotaError);
+      }
+      showToast(language === 'he' ? 'הליד הוסר מסקאוטינג גברים.' : 'Male scouting lead removed.');
     } else if (deleteTarget.type === 'single_tracked' && deleteTarget.trackedPlayer) {
       if (currentUser && !permissions.canEditTracker) return;
       const pid = deleteTarget.trackedPlayer.id;
@@ -1892,6 +2063,40 @@ export default function App() {
       : `"${target.name}" promoted to Deals.`);
   };
 
+  // Handlers for Israeli Male Scouting (ages 13-22)
+  const handleSaveMaleScout = (savedTarget: MaleScoutTarget) => {
+    if (currentUser && !permissions.canAccessScouting) return;
+    setMaleScouts(prev => {
+      const idx = prev.findIndex(s => s.id === savedTarget.id);
+      if (idx >= 0) {
+        const updated = [...prev];
+        updated[idx] = savedTarget;
+        return updated;
+      }
+      return [savedTarget, ...prev];
+    });
+    if (currentUser && workspaceUid) {
+      saveMaleScoutToFirestore(workspaceUid, savedTarget).catch(handleBackgroundQuotaError);
+    }
+    showToast(language === 'he'
+      ? `"${savedTarget.name}" נשמר בסקאוטינג גברים.`
+      : `"${savedTarget.name}" saved to Male Scouting.`);
+  };
+
+  const handlePromoteMaleScoutToRecruitment = (target: MaleScoutTarget) => {
+    if (currentUser && !permissions.canAccessScouting) return;
+    const draft = maleScoutToTalkProspectDraft(target, language);
+    setProspects(prev => [draft, ...prev]);
+    if (currentUser && workspaceUid) {
+      saveProspectToFirestore(workspaceUid, draft).catch(handleBackgroundQuotaError);
+    }
+    const updatedTarget: MaleScoutTarget = { ...target, decisionTag: 'Promoted', updatedAt: new Date().toISOString() };
+    handleSaveMaleScout(updatedTarget);
+    showToast(language === 'he'
+      ? `"${target.name}" הועבר לצינור הגיוס.`
+      : `"${target.name}" promoted to Recruitment.`);
+  };
+
   const handleAddConversationLog = (prospectId: string, newLog: ConversationLog) => {
     if (currentUser && !permissions.canAccessScouting) return;
     let updatedProspect: TalkProspect | undefined;
@@ -2103,12 +2308,13 @@ export default function App() {
       <Sidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        playerCount={players.length}
-        malePlayerCount={malePlayers.length}
+        playerCount={activeFemalePlayers.length}
+        malePlayerCount={activeMalePlayers.length}
         youthMatchesCount={maleYouthMatchesCount}
         prospectCount={prospects.length}
         dealsCount={foreignProspects.length}
         femaleScoutingCount={femaleScouts.length}
+        maleScoutingCount={maleScouts.length}
         criticalAlertsCount={criticalAlertsCount}
         upcomingBirthdaysCount={upcomingBirthdaysCount}
         trackedCount={trackedPlayers.length}
@@ -2326,6 +2532,8 @@ export default function App() {
               setQuickExtendRosterType(rosterType);
               setQuickExtendPlayer(player);
             }}
+            onArchivePlayer={permissions.canEditPlayers ? handleRequestArchivePlayer : undefined}
+            onRestorePlayer={permissions.canEditPlayers ? handleRestoreArchivedPlayer : undefined}
             onOpenAddPlayer={rosterType => {
               if (!permissions.canCreatePlayers) return;
               setPlayerModalRosterType(rosterType);
@@ -2420,10 +2628,21 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'male-scouting' && permissions.canAccessScouting && (
+          <MaleScoutingView
+            targets={maleScouts}
+            onSaveTarget={handleSaveMaleScout}
+            onDeleteTarget={handleRequestDeleteMaleScout}
+            onPromoteToRecruitment={handlePromoteMaleScoutToRecruitment}
+            canDeletePlayers={permissions.canDeletePlayers}
+            language={language}
+          />
+        )}
+
         {activeTab === 'alerts' && permissions.canViewPlayers && (
           <AlertsHubView
-            femalePlayers={players}
-            malePlayers={malePlayers}
+            femalePlayers={activeFemalePlayers}
+            malePlayers={activeMalePlayers}
             agents={agents}
             subTab={alertsSubTab}
             onSubTabChange={setAlertsSubTab}
@@ -2584,6 +2803,12 @@ export default function App() {
                 clubName: deleteTarget.femaleScout.currentClub,
                 position: deleteTarget.femaleScout.position
               }
+            : deleteTarget.maleScout
+            ? {
+                name: deleteTarget.maleScout.name,
+                clubName: deleteTarget.maleScout.clubAndLeague,
+                position: deleteTarget.maleScout.position
+              }
             : undefined)
         }
         countToDelete={
@@ -2689,6 +2914,20 @@ export default function App() {
             handleRequestDeletePlayer(player);
           }
         }}
+        onArchive={
+          permissions.canEditPlayers
+            ? player => {
+                handleRequestArchivePlayer(player, detailPlayerRosterType);
+              }
+            : undefined
+        }
+        onRestore={
+          permissions.canEditPlayers
+            ? player => {
+                handleRestoreArchivedPlayer(player, detailPlayerRosterType);
+              }
+            : undefined
+        }
         onWatchVideo={(title, videoUrl, player) => {
           handleWatchVideo(title, videoUrl, player);
         }}
@@ -2704,6 +2943,16 @@ export default function App() {
           setDetailPlayer(null);
           setActiveTab('tracker');
         }}
+      />
+
+      {/* Archive / Exit Note Modal */}
+      <ArchivePlayerModal
+        isOpen={archiveTarget.isOpen}
+        onClose={() => setArchiveTarget(prev => ({ ...prev, isOpen: false }))}
+        player={archiveTarget.player}
+        rosterType={archiveTarget.rosterType}
+        onConfirmArchive={handleConfirmArchivePlayer}
+        language={language}
       />
 
       {/* Quick Extend Contract Modal */}

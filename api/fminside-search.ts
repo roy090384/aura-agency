@@ -29,8 +29,9 @@ export default async function handler(req: any, res: any) {
     });
 
     res.status(200).json(result);
-  } catch (err) {
-    console.error('Error in Vercel /api/fminside-search:', err);
+  } catch (err: any) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('Error in Vercel /api/fminside-search:', msg.slice(0, 220));
     res.status(500).json({ error: 'Failed to search FMInside for matching players.' });
   }
 }

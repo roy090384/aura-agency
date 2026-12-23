@@ -25,6 +25,9 @@
         "contractExpiryDate": { "type": "string", "maxLength": 32 },
         "joinedCurrentClubDate": { "type": "string", "maxLength": 32 },
         "status": { "type": "string", "maxLength": 32 },
+        "archiveReason": { "type": "string", "maxLength": 1024 },
+        "archivedAt": { "type": "string", "maxLength": 32 },
+        "previousStatus": { "type": "string", "maxLength": 32 },
         "marketValue": { "type": "string", "maxLength": 64 },
         "marketValueManual": { "type": "boolean" },
         "agencyFeePct": { "type": "number" },
@@ -234,6 +237,30 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "name", "age", "nationality", "currentClub", "position", "ovr", "pot", "attributes", "decisionTag", "userId"]
+    },
+    "MaleScoutTarget": {
+      "title": "MaleScoutTarget",
+      "description": "Verified Israeli male football scouting lead aged 13-22 (birth years 2004-2013) with source URL and agent verification indication.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "birthYearOrAge": { "type": "string", "maxLength": 64 },
+        "position": { "type": "string", "maxLength": 64 },
+        "clubAndLeague": { "type": "string", "maxLength": 160 },
+        "scoutingReason": { "type": "string", "maxLength": 512 },
+        "agentIndication": { "type": "string", "maxLength": 240 },
+        "agentCategory": { "type": "string", "maxLength": 32 },
+        "sourceTitle": { "type": "string", "maxLength": 160 },
+        "sourceUrl": { "type": "string", "maxLength": 2048 },
+        "sourceVerified": { "type": "boolean" },
+        "decisionTag": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 4096 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "birthYearOrAge", "position", "clubAndLeague", "scoutingReason", "agentIndication", "agentCategory", "sourceUrl", "sourceVerified", "decisionTag", "userId", "createdAt"]
     }
   },
   "firestore": {
@@ -276,6 +303,10 @@
     "/users/{userId}/femaleScouts/{scoutId}": {
       "schema": { "$ref": "#/entities/FemaleScoutTarget" },
       "description": "Female scouting targets rated on the FMInside 1-100 scale belonging to an authenticated user."
+    },
+    "/users/{userId}/maleScouts/{scoutId}": {
+      "schema": { "$ref": "#/entities/MaleScoutTarget" },
+      "description": "Israeli male scouting leads (ages 13-22) with verifiable online sources and agent status verification notes."
     }
   }
 }

@@ -8,6 +8,7 @@ import { fetchYouthMatchesFromJuniorLeague } from './lib/juniorLeagueMatches.ts'
 import type { YouthMatchRequestPlayer } from './lib/juniorLeagueMatches.ts';
 import { resolveClubLogoForName } from './lib/clubLogoLookup.ts';
 import { searchFMInsidePlayers } from './lib/fmInsideSearch.ts';
+import { searchMaleIsraeliProspects } from './lib/maleScoutingSearch.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -131,8 +132,29 @@ async function startServer() {
       });
       res.status(200).json(result);
     } catch (err: any) {
-      console.error('Error in POST /api/fminside-search:', err);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('Error in POST /api/fminside-search:', msg.slice(0, 220));
       res.status(500).json({ error: 'Failed to search FMInside for matching players.' });
+    }
+  });
+
+  app.post('/api/male-scouting-search', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const result = await searchMaleIsraeliProspects({
+        birthYearFrom: Number(body.birthYearFrom) || 2006,
+        birthYearTo: Number(body.birthYearTo) || 2009,
+        tier: typeof body.tier === 'string' ? (body.tier as any) : 'ALL',
+        position: typeof body.position === 'string' ? (body.position as any) : 'ALL',
+        regionOrClubs: typeof body.regionOrClubs === 'string' ? body.regionOrClubs : undefined,
+        timeframe: typeof body.timeframe === 'string' ? (body.timeframe as any) : '6m',
+        forceRefresh: Boolean(body.forceRefresh),
+      });
+      res.status(200).json(result);
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('Error in POST /api/male-scouting-search:', msg.slice(0, 220));
+      res.status(500).json({ error: 'Failed to search Israeli male scouting sources.' });
     }
   });
 

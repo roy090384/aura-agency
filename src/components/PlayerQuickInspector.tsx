@@ -5,7 +5,8 @@ import {
   Language,
   Currency,
   getPlayerParentClubName,
-  getPlayerPlayingClubName
+  getPlayerPlayingClubName,
+  isPlayerActiveInAgency
 } from '../types/player';
 import { findAgentProfile } from '../data/defaultAgents';
 import {
@@ -51,7 +52,9 @@ import {
   Calculator,
   CalendarPlus,
   X,
-  Users
+  Users,
+  Archive,
+  RotateCcw
 } from 'lucide-react';
 
 interface PlayerQuickInspectorProps {
@@ -65,6 +68,8 @@ interface PlayerQuickInspectorProps {
   onEditPlayer: (player: Player, rosterType: 'female' | 'male') => void;
   onQuickExtend: (player: Player, rosterType: 'female' | 'male') => void;
   onRequestDeletePlayer: (player: Player, rosterType: 'female' | 'male') => void;
+  onArchivePlayer?: (player: Player, rosterType: 'female' | 'male') => void;
+  onRestorePlayer?: (player: Player, rosterType: 'female' | 'male') => void;
   onWatchVideo?: (player: Player) => void;
   onCloseMobileDrawer?: () => void;
   language: Language;
@@ -87,6 +92,8 @@ export const PlayerQuickInspector: React.FC<PlayerQuickInspectorProps> = ({
   onEditPlayer,
   onQuickExtend,
   onRequestDeletePlayer,
+  onArchivePlayer,
+  onRestorePlayer,
   onWatchVideo,
   onCloseMobileDrawer,
   language,
@@ -351,6 +358,25 @@ export const PlayerQuickInspector: React.FC<PlayerQuickInspectorProps> = ({
 
       {/* Scrollable Inspector Body */}
       <div className="p-4 space-y-3.5 text-xs">
+        {!isPlayerActiveInAgency(player) && (
+          <div className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                <Archive className="w-3.5 h-3.5 shrink-0" />
+                <span>{isHe ? 'בארכיון הסוכנות' : 'Archived Player'}</span>
+              </span>
+              {player.archivedAt && (
+                <span className="text-[10px] font-mono-tabular text-amber-800 dark:text-amber-300">
+                  {formatDatePretty(player.archivedAt)}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+              {player.archiveReason || (isHe ? 'לא נרשמה סיבת עזיבה/פרישה.' : 'No exit or retirement note recorded.')}
+            </p>
+          </div>
+        )}
+
         {/* 3-Column Vitals Strip */}
         <div className="grid grid-cols-3 divide-x rtl:divide-x-reverse divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
           <div className="p-2.5 min-w-0">
@@ -551,9 +577,19 @@ export const PlayerQuickInspector: React.FC<PlayerQuickInspectorProps> = ({
           </div>
         </div>
 
-        {/* Bottom Quick Edit / Delete Bar */}
+        {/* Bottom Quick Edit / Archive / Restore / Delete Bar */}
         {(canEditPlayers || canDeletePlayers) && (
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            {canEditPlayers && !isPlayerActiveInAgency(player) && onRestorePlayer && (
+              <button
+                type="button"
+                onClick={() => onRestorePlayer(player, rosterType)}
+                className="flex-1 py-1.5 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{isHe ? 'החזר לסוכנות' : 'Restore to Agency'}</span>
+              </button>
+            )}
             {canEditPlayers && (
               <button
                 type="button"
@@ -562,6 +598,17 @@ export const PlayerQuickInspector: React.FC<PlayerQuickInspectorProps> = ({
               >
                 <Edit className="w-3.5 h-3.5" />
                 <span>{t.editPlayer}</span>
+              </button>
+            )}
+            {canEditPlayers && isPlayerActiveInAgency(player) && onArchivePlayer && (
+              <button
+                type="button"
+                onClick={() => onArchivePlayer(player, rosterType)}
+                title={isHe ? 'העבר לארכיון (פרש/ה או עזב/ה)' : 'Move to Archive (Left Agency / Retired)'}
+                className="py-1.5 px-3 rounded-lg border border-amber-300/80 dark:border-amber-800/70 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors inline-flex items-center justify-center gap-1.5"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                <span>{isHe ? 'ארכיון' : 'Archive'}</span>
               </button>
             )}
             {canDeletePlayers && (

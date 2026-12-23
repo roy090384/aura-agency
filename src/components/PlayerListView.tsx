@@ -6,7 +6,8 @@ import {
   Language,
   Currency,
   getPlayerParentClubName,
-  getPlayerPlayingClubName
+  getPlayerPlayingClubName,
+  isPlayerActiveInAgency
 } from '../types/player';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import {
@@ -52,10 +53,11 @@ import {
   UserCheck,
   Calculator,
   SlidersHorizontal,
-  RotateCcw
+  RotateCcw,
+  Archive
 } from 'lucide-react';
 
-export type RosterDivision = 'female' | 'male' | 'all';
+export type RosterDivision = 'female' | 'male' | 'all' | 'archive';
 
 interface ScopedRosterEntry {
   key: string; // `${rosterType}:${player.id}`
@@ -73,6 +75,8 @@ interface PlayerListViewProps {
   onRequestDeletePlayer: (player: Player, rosterType: 'female' | 'male') => void;
   onRequestDeleteMultiple: (items: { id: string; rosterType: 'female' | 'male' }[]) => void;
   onQuickExtend: (player: Player, rosterType: 'female' | 'male') => void;
+  onArchivePlayer?: (player: Player, rosterType: 'female' | 'male') => void;
+  onRestorePlayer?: (player: Player, rosterType: 'female' | 'male') => void;
   onOpenAddPlayer: (rosterType: 'female' | 'male') => void;
   onUpdateYouthCategory: (playerId: string, category: YouthCategory, rosterType: 'female' | 'male') => void;
   onWatchVideo?: (player: Player, rosterType: 'female' | 'male') => void;
@@ -96,6 +100,8 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
   onRequestDeletePlayer,
   onRequestDeleteMultiple,
   onQuickExtend,
+  onArchivePlayer,
+  onRestorePlayer,
   onOpenAddPlayer,
   onUpdateYouthCategory,
   onWatchVideo,
@@ -130,12 +136,46 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
   const [inspectedKey, setInspectedKey] = useState<string>('');
   const [isMobileInspectorOpen, setIsMobileInspectorOpen] = useState<boolean>(false);
 
-  // Scoped base list according to active division
+  // Split active vs archived players (Retired / Left Agency are hidden from active roster tabs)
+  const activeFemalePlayers = useMemo(
+    () => femalePlayers.filter(p => isPlayerActiveInAgency(p)),
+    [femalePlayers]
+  );
+  const activeMalePlayers = useMemo(
+    () => malePlayers.filter(p => isPlayerActiveInAgency(p)),
+    [malePlayers]
+  );
+  const archivedFemalePlayers = useMemo(
+    () => femalePlayers.filter(p => !isPlayerActiveInAgency(p)),
+    [femalePlayers]
+  );
+  const archivedMalePlayers = useMemo(
+    () => malePlayers.filter(p => !isPlayerActiveInAgency(p)),
+    [malePlayers]
+  );
+  const archivedTotalCount = archivedFemalePlayers.length + archivedMalePlayers.length;
+
+  // Scoped base list according to active division (or Archive)
   const scopedEntries = useMemo<ScopedRosterEntry[]>(() => {
+    if (division === 'archive') {
+      return [
+        ...archivedFemalePlayers.map(player => ({
+          key: `female:${player.id}`,
+          player,
+          rosterType: 'female' as const
+        })),
+        ...archivedMalePlayers.map(player => ({
+          key: `male:${player.id}`,
+          player,
+          rosterType: 'male' as const
+        }))
+      ];
+    }
+
     const fEntries: ScopedRosterEntry[] =
       division === 'male'
         ? []
-        : femalePlayers.map(player => ({
+        : activeFemalePlayers.map(player => ({
             key: `female:${player.id}`,
             player,
             rosterType: 'female'
@@ -143,24 +183,26 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
     const mEntries: ScopedRosterEntry[] =
       division === 'female'
         ? []
-        : malePlayers.map(player => ({
+        : activeMalePlayers.map(player => ({
             key: `male:${player.id}`,
             player,
             rosterType: 'male'
           }));
     return [...fEntries, ...mEntries];
-  }, [division, femalePlayers, malePlayers]);
+  }, [division, activeFemalePlayers, activeMalePlayers, archivedFemalePlayers, archivedMalePlayers]);
 
-  // Clear U14/U16 filter cleanly when switching to Women if none match
+  // Clear U14/U16 filter cleanly when switching to Women, and clear status/urgency filters when switching to/from Archive
   useEffect(() => {
     if (division === 'female' && (youthFilter === 'U14' || youthFilter === 'U16')) {
       setYouthFilter('ALL');
     }
   }, [division, youthFilter]);
 
-  // Clear bulk selection when changing division
   useEffect(() => {
     setSelectedKeys([]);
+    setStatusFilter('ALL');
+    setUrgencyFilter('ALL');
+    setLoanOnlyFilter(false);
   }, [division]);
 
   // Filtered & sorted entries
@@ -177,7 +219,8 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
           player.position.toLowerCase().includes(q) ||
           (player.contactPhone || '').toLowerCase().includes(q) ||
           (player.parentName || '').toLowerCase().includes(q) ||
-          (player.assignedAgent || '').toLowerCase().includes(q);
+          (player.assignedAgent || '').toLowerCase().includes(q) ||
+          (player.archiveReason || '').toLowerCase().includes(q);
 
         const matchesPosition = positionFilter === 'ALL' || player.position.includes(positionFilter);
         const matchesStatus = statusFilter === 'ALL' || player.status === statusFilter;
@@ -212,6 +255,11 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
         );
       })
       .sort((a, b) => {
+        if (division === 'archive' && sortBy === 'expiry') {
+          const dateA = a.player.archivedAt || '';
+          const dateB = b.player.archivedAt || '';
+          return sortOrder === 'asc' ? dateB.localeCompare(dateA) : dateA.localeCompare(dateB);
+        }
         if (sortBy === 'expiry') {
           const daysA = getContractDaysRemaining(a.player.contractExpiryDate);
           const daysB = getContractDaysRemaining(b.player.contractExpiryDate);
@@ -228,6 +276,7 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
         return 0;
       });
   }, [
+    division,
     scopedEntries,
     searchQuery,
     positionFilter,
@@ -321,7 +370,8 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
       'Days Remaining',
       'Market Value',
       `Est. Training Compensation (${nextTransferWindowDate})`,
-      'Agency Fee %'
+      'Agency Fee %',
+      ...(division === 'archive' ? ['Archived Date', 'Archive Reason'] : [])
     ];
     const rows = filteredEntries.map(({ player: p, rosterType }) => {
       const valResolved = resolvePlayerMarketValuation(
@@ -359,7 +409,10 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
         getContractDaysRemaining(p.contractExpiryDate),
         `"${valResolved.displayValue}"`,
         `"${compStr}"`,
-        `${p.agencyFeePct}%`
+        `${p.agencyFeePct}%`,
+        ...(division === 'archive'
+          ? [`"${p.archivedAt || ''}"`, `"${(p.archiveReason || '').replace(/"/g, '""')}"`]
+          : [])
       ];
     });
 
@@ -368,7 +421,14 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    const divLabel = division === 'male' ? 'Male' : division === 'female' ? 'Female' : 'All_Divisions';
+    const divLabel =
+      division === 'archive'
+        ? 'Archive'
+        : division === 'male'
+        ? 'Male'
+        : division === 'female'
+        ? 'Female'
+        : 'All_Divisions';
     link.setAttribute(
       'download',
       `BRIT_SPORT_GROUP_${divLabel}_Roster_${new Date().toISOString().split('T')[0]}.csv`
@@ -444,7 +504,7 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                 }`}
               >
-                {femalePlayers.length}
+                {activeFemalePlayers.length}
               </span>
             </button>
 
@@ -467,7 +527,7 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                 }`}
               >
-                {malePlayers.length}
+                {activeMalePlayers.length}
               </span>
             </button>
 
@@ -490,7 +550,31 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                 }`}
               >
-                {femalePlayers.length + malePlayers.length}
+                {activeFemalePlayers.length + activeMalePlayers.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={division === 'archive'}
+              onClick={() => onChangeDivision('archive')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-all whitespace-nowrap flex items-center gap-2 ${
+                division === 'archive'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Archive className="w-3.5 h-3.5 shrink-0" />
+              <span>{isHe ? 'ארכיון' : 'Archive'}</span>
+              <span
+                className={`text-[11px] font-mono-tabular px-1.5 py-0.2 rounded ${
+                  division === 'archive'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {archivedTotalCount}
               </span>
             </button>
           </div>
@@ -499,11 +583,21 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
             <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
               {scopedEntries.length}
             </span>
-            <span>{division === 'male' ? t.maleRosterSubtitle : t.rosterSubtitle}</span>
-            <span aria-hidden="true">·</span>
-            <span className={criticalCount > 0 ? 'text-amber-700 dark:text-amber-400 font-semibold' : ''}>
-              <span className="font-mono-tabular">{criticalCount}</span> {t.contracts1MonthPriority}
-            </span>
+            {division === 'archive' ? (
+              <span>
+                {isHe
+                  ? 'שחקנים/ות שפרשו או עזבו (נשמרים למקרה של חזרה)'
+                  : 'Retired or former players kept for potential return'}
+              </span>
+            ) : (
+              <>
+                <span>{division === 'male' ? t.maleRosterSubtitle : t.rosterSubtitle}</span>
+                <span aria-hidden="true">·</span>
+                <span className={criticalCount > 0 ? 'text-amber-700 dark:text-amber-400 font-semibold' : ''}>
+                  <span className="font-mono-tabular">{criticalCount}</span> {t.contracts1MonthPriority}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -649,43 +743,83 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
 
             <span className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 hidden sm:inline-block" />
 
-            <button
-              type="button"
-              onClick={() =>
-                setUrgencyFilter(prev => (prev === 'CRITICAL_1_MONTH' ? 'ALL' : 'CRITICAL_1_MONTH'))
-              }
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
-                urgencyFilter === 'CRITICAL_1_MONTH'
-                  ? 'bg-amber-500 text-white border-amber-500'
-                  : 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100/80'
-              }`}
-            >
-              {isHe ? `≤ חודש (${criticalCount})` : `Expiring ≤ 30d (${criticalCount})`}
-            </button>
+            {division === 'archive' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('ALL')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    statusFilter === 'ALL'
+                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {isHe ? 'כל הארכיון' : 'All Archived'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter(prev => (prev === 'Left Agency' ? 'ALL' : 'Left Agency'))}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    statusFilter === 'Left Agency'
+                      ? 'bg-amber-600 text-white border-amber-600'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {t.leftAgency}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter(prev => (prev === 'Retired' ? 'ALL' : 'Retired'))}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    statusFilter === 'Retired'
+                      ? 'bg-zinc-700 text-white border-zinc-700'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {t.retired}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setUrgencyFilter(prev => (prev === 'CRITICAL_1_MONTH' ? 'ALL' : 'CRITICAL_1_MONTH'))
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    urgencyFilter === 'CRITICAL_1_MONTH'
+                      ? 'bg-amber-500 text-white border-amber-500'
+                      : 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100/80'
+                  }`}
+                >
+                  {isHe ? `≤ חודש (${criticalCount})` : `Expiring ≤ 30d (${criticalCount})`}
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setLoanOnlyFilter(prev => !prev)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
-                loanOnlyFilter
-                  ? 'bg-sky-600 text-white border-sky-600'
-                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-              }`}
-            >
-              {t.onLoanBadge}
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setLoanOnlyFilter(prev => !prev)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    loanOnlyFilter
+                      ? 'bg-sky-600 text-white border-sky-600'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {t.onLoanBadge}
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setStatusFilter(prev => (prev === 'Injured' ? 'ALL' : 'Injured'))}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
-                statusFilter === 'Injured'
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-              }`}
-            >
-              {t.injured}
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter(prev => (prev === 'Injured' ? 'ALL' : 'Injured'))}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    statusFilter === 'Injured'
+                      ? 'bg-rose-600 text-white border-rose-600'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {t.injured}
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -775,8 +909,12 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
               <option value="Negotiating">{t.negotiating}</option>
               <option value="Free Agent">{t.freeAgent}</option>
               <option value="Transferred">{t.transferred}</option>
-              <option value="Retired">{t.retired}</option>
-              <option value="Left Agency">{t.leftAgency}</option>
+              {division === 'archive' && (
+                <>
+                  <option value="Retired">{t.retired}</option>
+                  <option value="Left Agency">{t.leftAgency}</option>
+                </>
+              )}
             </select>
 
             <div className="flex items-center gap-1.5">
@@ -873,12 +1011,26 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
       {/* Empty State */}
       {filteredEntries.length === 0 ? (
         <div className="p-12 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
-          <AlertTriangle className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+          {division === 'archive' ? (
+            <Archive className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+          ) : (
+            <AlertTriangle className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+          )}
           <h3 className="text-base font-semibold text-slate-900 dark:text-white mb-1">
-            {isHe ? 'לא נמצאו שחקנים התואמים לסינון' : 'No players match the criteria'}
+            {division === 'archive'
+              ? isHe
+                ? 'אין שחקנים/ות בארכיון'
+                : 'No archived players yet'
+              : isHe
+              ? 'לא נמצאו שחקנים התואמים לסינון'
+              : 'No players match the criteria'}
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mb-4">
-            {isHe
+            {division === 'archive'
+              ? isHe
+                ? 'שחקנים/ות שיסומנו כ"עזב/ה את הסוכנות" או "פרש/ה" יוסתרו מהסגל הפעיל ויישמרו כאן עם תיעוד של מה שקרה.'
+                : 'Players marked as Left Agency or Retired are hidden from the active roster and stored here with a note on what happened.'
+              : isHe
               ? 'נסה לשנות את החיפוש, שכבת הגיל או סינון החוזים.'
               : 'Try adjusting your search query, division filter, or urgency threshold.'}
           </p>
@@ -892,7 +1044,7 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                 {t.resetFilters}
               </button>
             )}
-            {canCreatePlayers && (
+            {canCreatePlayers && division !== 'archive' && (
               <button
                 type="button"
                 onClick={() => onOpenAddPlayer(activeAddRosterType)}
@@ -1009,7 +1161,7 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                               #{player.jerseyNumber}
                             </span>
                           )}
-                          {division === 'all' && (
+                          {(division === 'all' || division === 'archive') && (
                             <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
                               · {isMale ? t.menYouthDivision : t.womenDivision}
                             </span>
@@ -1038,7 +1190,15 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                           <span>{posTranslations[language][player.position] || player.position}</span>
                           <span aria-hidden="true">·</span>
                           <span className="font-semibold text-slate-600 dark:text-slate-300">{youthCat}</span>
-                          {isEuCountry(player.nationality, player.countryCode) && (
+                          {division === 'archive' && player.archivedAt && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono-tabular text-[11px] text-amber-700 dark:text-amber-400">
+                                {formatDatePretty(player.archivedAt)}
+                              </span>
+                            </>
+                          )}
+                          {division !== 'archive' && isEuCountry(player.nationality, player.countryCode) && (
                             <>
                               <span aria-hidden="true">·</span>
                               <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
@@ -1047,6 +1207,11 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                             </>
                           )}
                         </div>
+                        {division === 'archive' && player.archiveReason && (
+                          <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300 line-clamp-1">
+                            {player.archiveReason}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -1116,6 +1281,8 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                 onEditPlayer={onEditPlayer}
                 onQuickExtend={onQuickExtend}
                 onRequestDeletePlayer={onRequestDeletePlayer}
+                onArchivePlayer={onArchivePlayer}
+                onRestorePlayer={onRestorePlayer}
                 onWatchVideo={
                   onWatchVideo && inspectedEntry
                     ? p => onWatchVideo(p, inspectedEntry.rosterType)
@@ -1163,6 +1330,22 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                     setIsMobileInspectorOpen(false);
                     onRequestDeletePlayer(p, rt);
                   }}
+                  onArchivePlayer={
+                    onArchivePlayer
+                      ? (p, rt) => {
+                          setIsMobileInspectorOpen(false);
+                          onArchivePlayer(p, rt);
+                        }
+                      : undefined
+                  }
+                  onRestorePlayer={
+                    onRestorePlayer
+                      ? (p, rt) => {
+                          setIsMobileInspectorOpen(false);
+                          onRestorePlayer(p, rt);
+                        }
+                      : undefined
+                  }
                   onWatchVideo={
                     onWatchVideo
                       ? p => onWatchVideo(p, inspectedEntry.rosterType)
@@ -1403,25 +1586,44 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                         </div>
                       </td>
 
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
-                            player.status === 'Active'
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                              : player.status === 'Injured'
-                              ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
-                              : player.status === 'On Loan'
-                              ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300'
-                              : player.status === 'Pending Renewal' ||
-                                player.status === 'Negotiating'
-                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 font-semibold'
-                              : player.status === 'Retired' || player.status === 'Left Agency'
-                              ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          {statusTranslations[language][player.status] || player.status}
-                        </span>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-col items-start rtl:items-end gap-1 max-w-[220px]">
+                          <span
+                            className={`inline-block whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium ${
+                              player.status === 'Active'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                                : player.status === 'Injured'
+                                ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
+                                : player.status === 'On Loan'
+                                ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300'
+                                : player.status === 'Pending Renewal' ||
+                                  player.status === 'Negotiating'
+                                ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 font-semibold'
+                                : player.status === 'Retired' || player.status === 'Left Agency'
+                                ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            {statusTranslations[language][player.status] || player.status}
+                          </span>
+                          {division === 'archive' && (player.archivedAt || player.archiveReason) && (
+                            <div className="text-[11px] leading-snug text-amber-800 dark:text-amber-300/90">
+                              {player.archivedAt && (
+                                <span className="block font-mono-tabular text-[10px] text-slate-500 dark:text-slate-400">
+                                  {formatDatePretty(player.archivedAt)}
+                                </span>
+                              )}
+                              {player.archiveReason && (
+                                <span
+                                  className="line-clamp-2 break-words"
+                                  title={player.archiveReason}
+                                >
+                                  {player.archiveReason}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3 px-4 text-right rtl:text-left">
@@ -1474,13 +1676,24 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
 
                           {canEditPlayers && (
                             <>
-                              <button
-                                onClick={() => onQuickExtend(player, rosterType)}
-                                className="px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900 rounded-md transition-colors"
-                                title="Extend Contract"
-                              >
-                                {t.extend}
-                              </button>
+                              {division === 'archive' && onRestorePlayer ? (
+                                <button
+                                  onClick={() => onRestorePlayer(player, rosterType)}
+                                  className="px-2 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900 rounded-md transition-colors inline-flex items-center gap-1"
+                                  title={isHe ? 'החזר לסוכנות' : 'Restore to Agency'}
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>{isHe ? 'החזר' : 'Restore'}</span>
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => onQuickExtend(player, rosterType)}
+                                  className="px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900 rounded-md transition-colors"
+                                  title="Extend Contract"
+                                >
+                                  {t.extend}
+                                </button>
+                              )}
 
                               <button
                                 onClick={() => onEditPlayer(player, rosterType)}
@@ -1617,6 +1830,22 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                     </div>
                   </div>
 
+                  {division === 'archive' && (player.archivedAt || player.archiveReason) && (
+                    <div className="mb-3 p-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-amber-900 dark:text-amber-200 mb-1">
+                        <span>{isHe ? 'סיבת הארכיון' : 'Archive Note'}</span>
+                        {player.archivedAt && (
+                          <span className="font-mono-tabular font-normal text-amber-700 dark:text-amber-400">
+                            {formatDatePretty(player.archivedAt)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-amber-800 dark:text-amber-100/90 leading-snug line-clamp-3 break-words">
+                        {player.archiveReason || (isHe ? 'לא נרשמה הערה' : 'No note recorded')}
+                      </p>
+                    </div>
+                  )}
+
                   <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs space-y-1.5 mb-4">
                     <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
                       <span>{t.joinedClubShort}:</span>
@@ -1733,12 +1962,22 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
 
                   {canEditPlayers && (
                     <>
-                      <button
-                        onClick={() => onQuickExtend(player, rosterType)}
-                        className="py-1.5 px-2.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors"
-                      >
-                        {t.extend}
-                      </button>
+                      {division === 'archive' && onRestorePlayer ? (
+                        <button
+                          onClick={() => onRestorePlayer(player, rosterType)}
+                          className="py-1.5 px-2.5 text-xs font-bold rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900 text-emerald-700 dark:text-emerald-300 transition-colors inline-flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>{isHe ? 'החזר' : 'Restore'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => onQuickExtend(player, rosterType)}
+                          className="py-1.5 px-2.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors"
+                        >
+                          {t.extend}
+                        </button>
+                      )}
 
                       <button
                         onClick={() => onEditPlayer(player, rosterType)}

@@ -18,6 +18,7 @@ import {
   TrackedPlayer,
   ForeignProspect,
   FemaleScoutTarget,
+  MaleScoutTarget,
   AgentProfile,
   Currency,
   Language,
@@ -440,6 +441,54 @@ export async function saveFemaleScoutToFirestore(userId: string, target: FemaleS
 export async function deleteFemaleScoutFromFirestore(userId: string, scoutId: string) {
   const path = `users/${userId}/femaleScouts/${scoutId}`;
   const docRef = doc(db, 'users', userId, 'femaleScouts', scoutId);
+  await executeFirestoreWrite(path, OperationType.DELETE, () => deleteDoc(docRef));
+}
+
+/**
+ * Real-time subscription to user's Israeli male scouting leads (ages 13-22)
+ */
+export function subscribeToMaleScouts(
+  userId: string,
+  onUpdate: (targets: MaleScoutTarget[]) => void,
+  onError?: (err: any) => void
+) {
+  const path = `users/${userId}/maleScouts`;
+  const colRef = collection(db, 'users', userId, 'maleScouts');
+  const q = query(colRef);
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: MaleScoutTarget[] = [];
+      snapshot.forEach((docSnap) => {
+        items.push(docSnap.data() as MaleScoutTarget);
+      });
+      onUpdate(items);
+    },
+    (error) => {
+      handleSnapshotError(error, path, onError);
+    }
+  );
+}
+
+/**
+ * Save or update Israeli male scouting lead in Firestore
+ */
+export async function saveMaleScoutToFirestore(userId: string, target: MaleScoutTarget) {
+  const path = `users/${userId}/maleScouts/${target.id}`;
+  const docRef = doc(db, 'users', userId, 'maleScouts', target.id);
+  const dataToSave = stripUndefined({ ...target, userId });
+  await executeFirestoreWrite(path, OperationType.WRITE, () =>
+    setDoc(docRef, dataToSave, { merge: true })
+  );
+}
+
+/**
+ * Delete Israeli male scouting lead from Firestore
+ */
+export async function deleteMaleScoutFromFirestore(userId: string, scoutId: string) {
+  const path = `users/${userId}/maleScouts/${scoutId}`;
+  const docRef = doc(db, 'users', userId, 'maleScouts', scoutId);
   await executeFirestoreWrite(path, OperationType.DELETE, () => deleteDoc(docRef));
 }
 

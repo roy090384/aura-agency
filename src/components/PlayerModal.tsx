@@ -134,6 +134,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
   const [contractExpiryDate, setContractExpiryDate] = useState(defaultExpiry.toISOString().split('T')[0]);
 
   const [status, setStatus] = useState<PlayerStatus>('Active');
+  const [archiveReason, setArchiveReason] = useState('');
+  const [archivedAt, setArchivedAt] = useState('');
   const [marketValue, setMarketValue] = useState('');
   const [marketValueManual, setMarketValueManual] = useState(false);
   const [agencyFeePct, setAgencyFeePct] = useState<number>(10);
@@ -172,6 +174,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       setJoinedCurrentClubDate(playerToEdit.joinedCurrentClubDate || '');
       setContractExpiryDate(playerToEdit.contractExpiryDate);
       setStatus(playerToEdit.status);
+      setArchiveReason(playerToEdit.archiveReason || '');
+      setArchivedAt(playerToEdit.archivedAt || '');
       setMarketValueManual(hasManualOverride);
       setMarketValue(hasManualOverride ? playerToEdit.marketValue : '');
       setAgencyFeePct(playerToEdit.agencyFeePct);
@@ -209,6 +213,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       nextYear.setFullYear(nextYear.getFullYear() + 2);
       setContractExpiryDate(nextYear.toISOString().split('T')[0]);
       setStatus('Active');
+      setArchiveReason('');
+      setArchivedAt('');
       setMarketValueManual(false);
       setMarketValue('');
       setAgencyFeePct(10);
@@ -337,7 +343,29 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       );
       return;
     }
+    const isNowArchived = status === 'Retired' || status === 'Left Agency';
+    if (isNowArchived && !archiveReason.trim()) {
+      setFormError(
+        language === 'he'
+          ? 'יש לכתוב בקצרה מה קרה לפני סימון כפרישה או עזיבת הסוכנות.'
+          : 'Please add a short note on what happened before marking as Retired or Left Agency.'
+      );
+      return;
+    }
     setFormError(null);
+
+    const wasPreviouslyArchived =
+      playerToEdit?.status === 'Retired' || playerToEdit?.status === 'Left Agency';
+    const todayIso = new Date().toISOString().split('T')[0];
+
+    let nextNotes = notes.trim();
+    if (wasPreviouslyArchived && !isNowArchived && playerToEdit) {
+      const returnPrefix =
+        language === 'he'
+          ? `[חזר/ה לסוכנות ${todayIso}] ארכיון קודם (${playerToEdit.status}${playerToEdit.archivedAt ? `, ${playerToEdit.archivedAt}` : ''}): ${playerToEdit.archiveReason || 'ללא פירוט'}`
+          : `[Returned to agency ${todayIso}] Previous archive (${playerToEdit.status}${playerToEdit.archivedAt ? `, ${playerToEdit.archivedAt}` : ''}): ${playerToEdit.archiveReason || 'No note'}`;
+      nextNotes = (nextNotes ? `${returnPrefix}\n\n${nextNotes}` : returnPrefix).slice(0, 4096);
+    }
 
     const useCustomValue =
       resolvedValuation.canCustomize && marketValueManual && Boolean(marketValue.trim());
@@ -362,6 +390,13 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       contractExpiryDate,
       joinedCurrentClubDate: joinedCurrentClubDate.trim() || undefined,
       status,
+      archiveReason: isNowArchived ? archiveReason.trim().slice(0, 1024) : '',
+      archivedAt: isNowArchived ? archivedAt.trim() || todayIso : '',
+      previousStatus: isNowArchived
+        ? wasPreviouslyArchived
+          ? playerToEdit?.previousStatus || 'Active'
+          : playerToEdit?.status || 'Active'
+        : undefined,
       marketValue: useCustomValue ? marketValue.trim() : resolvedValuation.rawIlsString,
       marketValueManual: useCustomValue,
       agencyFeePct: Number(agencyFeePct) || 10,
@@ -372,7 +407,7 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       assignedAgent: assignedAgent.trim(),
       socialMediaUrl: socialMediaUrl.trim(),
       videoHighlightsUrl: videoHighlightsUrl.trim(),
-      notes: notes.trim(),
+      notes: nextNotes,
       secondaryPosition: playerToEdit?.secondaryPosition,
       goals: playerToEdit?.goals,
       assists: playerToEdit?.assists,
@@ -896,6 +931,10 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                     if (nextStatus === 'On Loan') {
                       setIsOnLoan(true);
                     }
+                    if ((nextStatus === 'Retired' || nextStatus === 'Left Agency') && !archivedAt) {
+                      setArchivedAt(new Date().toISOString().split('T')[0]);
+                    }
+                    setFormError(null);
                   }}
                   className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium"
                 >
@@ -916,11 +955,53 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
                   </p>
                 )}
                 {(status === 'Retired' || status === 'Left Agency') && (
-                  <p className="mt-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                    {language === 'he'
-                      ? 'אינו נספר/ת בסגל הפעיל בדשבורד'
-                      : 'Excluded from active roster count on Dashboard'}
-                  </p>
+                  <div className="mt-2.5 p-3 rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 space-y-2.5">
+                    <p className="text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+                      {language === 'he'
+                        ? 'השחקן/ית יוסתר/תוסתר מרשימת הסגל הפעיל ויישמר/תישמר בארכיון למקרה של חזרה לסוכנות.'
+                        : 'Hidden from the active roster and saved in the Archive in case they return to the agency.'}
+                    </p>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        {language === 'he' ? 'תאריך עזיבה / פרישה' : 'Exit / Retirement Date'}
+                      </label>
+                      <input
+                        type="date"
+                        value={archivedAt}
+                        onChange={e => setArchivedAt(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono-tabular"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                          {language === 'he' ? 'מה קרה? (סיבה והערות) *' : 'What happened? (Reason & Notes) *'}
+                        </label>
+                        <span className="text-[10px] font-mono-tabular text-slate-400">
+                          {archiveReason.length}/1024
+                        </span>
+                      </div>
+                      <textarea
+                        rows={3}
+                        maxLength={1024}
+                        value={archiveReason}
+                        onChange={e => {
+                          setArchiveReason(e.target.value);
+                          if (formError) setFormError(null);
+                        }}
+                        placeholder={
+                          status === 'Retired'
+                            ? language === 'he'
+                              ? 'לדוגמה: פרשה עקב פציעה / לימודים / החלטה אישית...'
+                              : 'e.g. Retired due to injury / studies / personal decision...'
+                            : language === 'he'
+                            ? 'לדוגמה: עבר/ה לסוכן אחר, סיום ייצוג בהסכמה הדדית...'
+                            : 'e.g. Signed with another agency, mutual exit...'
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white resize-none focus:outline-hidden focus:ring-2 focus:ring-amber-500/50"
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
 

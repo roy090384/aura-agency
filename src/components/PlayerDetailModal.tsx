@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Player, AgentProfile, Language, Currency, TrackedPlayer, TrainingAgreementData, getPlayerParentClubName, getPlayerPlayingClubName } from '../types/player';
+import { Player, AgentProfile, Language, Currency, TrackedPlayer, TrainingAgreementData, getPlayerParentClubName, getPlayerPlayingClubName, isPlayerActiveInAgency } from '../types/player';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import { TrainingAgreementPanel } from './TrainingAgreementPanel';
 import { 
@@ -46,7 +46,9 @@ import {
   User,
   Calculator,
   Globe,
-  ArrowUpRight
+  ArrowUpRight,
+  Archive,
+  RotateCcw
 } from 'lucide-react';
 import { findCountry } from '../data/countries';
 import { getPlayerBirthdayInfo } from '../utils/birthdayAlerts';
@@ -61,6 +63,8 @@ interface PlayerDetailModalProps {
   onEdit: (player: Player) => void;
   onQuickExtend: (player: Player) => void;
   onRequestDelete: (player: Player) => void;
+  onArchive?: (player: Player) => void;
+  onRestore?: (player: Player) => void;
   onWatchVideo: (title: string, videoUrl: string, player: Player) => void;
   language?: Language;
   currency?: Currency;
@@ -87,6 +91,8 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
   onEdit,
   onQuickExtend,
   onRequestDelete,
+  onArchive,
+  onRestore,
   onWatchVideo,
   language = 'en',
   currency = 'EUR',
@@ -330,8 +336,30 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
             </div>
           </div>
 
+          {/* Archive Status & Note Banner if archived */}
+          {!isPlayerActiveInAgency(player) && (
+            <div className="relative z-10 mt-4 p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-100 text-xs space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-amber-200">
+                  <Archive className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>
+                    {isHe ? 'בארכיון הסוכנות' : 'In Agency Archive'} · {statusLabel}
+                  </span>
+                </div>
+                {player.archivedAt && (
+                  <span className="text-[11px] font-mono-tabular text-amber-200/90">
+                    {formatDatePretty(player.archivedAt)}
+                  </span>
+                )}
+              </div>
+              <p className="text-amber-50/95 leading-relaxed whitespace-pre-wrap">
+                {player.archiveReason || (isHe ? 'לא נרשמה סיבת עזיבה/פרישה.' : 'No exit or retirement note recorded.')}
+              </p>
+            </div>
+          )}
+
           {/* 1-Month Critical Expiration Notification if active */}
-          {is1MonthAlert && (
+          {isPlayerActiveInAgency(player) && is1MonthAlert && (
             <div className="relative z-10 mt-4 p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
@@ -995,20 +1023,55 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
           )}
 
           {canEditPlayers && (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => onEdit(player)}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 transition-colors"
-              >
-                <Edit className="w-3.5 h-3.5" />
-                <span>{t.editPlayer}</span>
-              </button>
-              <button
-                onClick={() => onQuickExtend(player)}
-                className="px-4 py-1.5 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs transition-colors"
-              >
-                {t.extend}
-              </button>
+            <div className="flex items-center gap-2 flex-wrap justify-end">
+              {isPlayerActiveInAgency(player) ? (
+                <>
+                  {onArchive && (
+                    <button
+                      onClick={() => onArchive(player)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-amber-800 dark:text-amber-300 transition-colors"
+                      title={isHe ? 'העבר לארכיון (עזב/ה או פרש/ה)' : 'Move to Archive (Left Agency or Retired)'}
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      <span>{isHe ? 'ארכיון' : 'Archive'}</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onEdit(player)}
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 transition-colors"
+                  >
+                    <Edit className="w-3.5 h-3.5" />
+                    <span>{t.editPlayer}</span>
+                  </button>
+                  <button
+                    onClick={() => onQuickExtend(player)}
+                    className="px-4 py-1.5 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs transition-colors"
+                  >
+                    {t.extend}
+                  </button>
+                </>
+              ) : (
+                <>
+                  {onArchive && (
+                    <button
+                      onClick={() => onArchive(player)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                      <span>{isHe ? 'ערוך הערת ארכיון' : 'Edit Archive Note'}</span>
+                    </button>
+                  )}
+                  {onRestore && (
+                    <button
+                      onClick={() => onRestore(player)}
+                      className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{isHe ? 'החזר לסוכנות' : 'Restore to Agency'}</span>
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>
