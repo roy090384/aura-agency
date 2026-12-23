@@ -37,6 +37,7 @@ import {
 import { TRANSLATIONS } from './translations/translations';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { DashboardView } from './components/DashboardView';
 import { PlayerListView, RosterDivision } from './components/PlayerListView';
 import { InTalkWithView } from './components/InTalkWithView';
@@ -350,6 +351,10 @@ export default function App() {
 
   // Mobile sidebar drawer state & Desktop icon-rail collapse state
   const [isOpenMobileSidebar, setIsOpenMobileSidebar] = useState(false);
+  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
+  const [lastScoutingTab, setLastScoutingTab] = useState<'female-scouting' | 'male-scouting'>(
+    'female-scouting'
+  );
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('aura_sidebar_collapsed_v1') === 'true';
@@ -506,6 +511,9 @@ export default function App() {
       setRosterDivision('male');
     } else if (activeTab === 'roster') {
       setRosterDivision(prev => (prev === 'male' ? 'female' : prev));
+    }
+    if (activeTab === 'female-scouting' || activeTab === 'male-scouting') {
+      setLastScoutingTab(activeTab);
     }
   }, [activeTab, permissions]);
 
@@ -2374,7 +2382,7 @@ export default function App() {
         />
 
         {/* Main Viewport Container */}
-        <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 lg:pb-6">
         {currentUser && (accessStatus === 'unauthorized' || accessStatus === 'disabled') ? (
           <div className="max-w-lg mx-auto mt-10 bg-white dark:bg-slate-900 rounded-2xl border border-amber-200 dark:border-amber-900/60 p-6 sm:p-8 shadow-sm text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
@@ -2770,16 +2778,41 @@ export default function App() {
 
       {/* Floating Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 rtl:right-auto rtl:left-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 text-white dark:bg-emerald-600 shadow-lg border border-slate-700 dark:border-emerald-500 text-xs sm:text-sm font-medium animate-in fade-in slide-in-from-bottom-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-white shrink-0" />
-          <span>{toastMessage}</span>
+        <div className="fixed bottom-24 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 rtl:sm:right-auto rtl:sm:left-6 z-50 flex items-center justify-between gap-2.5 px-4 py-3 rounded-xl bg-slate-900 text-white dark:bg-emerald-600 shadow-lg border border-slate-700 dark:border-emerald-500 text-xs sm:text-sm font-medium animate-in fade-in slide-in-from-bottom-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-white shrink-0" />
+            <span className="truncate">{toastMessage}</span>
+          </div>
           <button
             onClick={() => setToastMessage(null)}
-            className="p-1 hover:opacity-75 ml-2 rtl:ml-0 rtl:mr-2"
+            className="p-1 hover:opacity-75 ml-2 rtl:ml-0 rtl:mr-2 shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
+      )}
+
+      {/* Option 1: Android Material 3 Floating Frosted Mobile Navigation Dock */}
+      {!(currentUser && (accessStatus === 'unauthorized' || accessStatus === 'disabled')) && (
+        <MobileBottomNav
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          isMoreOpen={isMobileMoreOpen}
+          onMoreOpenChange={setIsMobileMoreOpen}
+          lastScoutingTab={lastScoutingTab}
+          alertsCount={criticalAlertsCount + upcomingBirthdaysCount}
+          youthMatchesCount={maleYouthMatchesCount}
+          prospectCount={prospects.length}
+          dealsCount={foreignProspects.length}
+          trackedCount={trackedPlayers.length}
+          femaleScoutingCount={femaleScouts.length}
+          maleScoutingCount={maleScouts.length}
+          language={language}
+          permissions={permissions}
+          currentUser={currentUser}
+          onLogin={() => setIsAuthModalOpen(true)}
+          onLogout={handleLogout}
+        />
       )}
 
       {/* Dedicated Easy Delete Confirmation Modal */}

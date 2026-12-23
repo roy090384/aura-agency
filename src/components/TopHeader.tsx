@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  Menu,
   UserPlus,
   Plus,
   LayoutDashboard,
@@ -24,7 +23,7 @@ import { TRANSLATIONS } from '../translations/translations';
 
 interface TopHeaderProps {
   activeTab: NavigationTab;
-  onOpenMobileSidebar: () => void;
+  onOpenMobileSidebar?: () => void;
   onOpenAddPlayer: () => void;
   onOpenAddMalePlayer: () => void;
   onOpenAddProspect: () => void;
@@ -57,7 +56,6 @@ const FULL_PERMISSIONS: WorkspacePermissions = {
 
 export const TopHeader: React.FC<TopHeaderProps> = ({
   activeTab,
-  onOpenMobileSidebar,
   onOpenAddPlayer,
   onOpenAddMalePlayer,
   onOpenAddProspect,
@@ -75,8 +73,16 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   const perms = permissions || FULL_PERMISSIONS;
 
   const [showNewMenu, setShowNewMenu] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const newMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -221,26 +227,23 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
     createOptions.find(opt => opt.key === preferredCreateKey) || createOptions[0] || null;
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 transition-colors">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-14 sm:h-16 gap-3">
-          {/* Left: Mobile Sidebar Hamburger, Mobile Brand Mark & CRM Breadcrumb */}
+    <header
+      className={`sticky top-0 z-30 w-full transition-all duration-200 ${
+        isScrolled
+          ? 'bg-white/75 dark:bg-slate-950/70 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/10'
+          : 'bg-transparent border-b border-transparent lg:bg-white/90 lg:dark:bg-slate-900/90 lg:backdrop-blur-md lg:border-slate-200/80 lg:dark:border-slate-800'
+      }`}
+    >
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-[env(safe-area-inset-top)]">
+        <div className="flex items-center justify-between h-13 sm:h-16 gap-3">
+          {/* Left: Mobile Brand Mark & CRM Breadcrumb */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={onOpenMobileSidebar}
-              aria-label="Open sidebar menu"
-              className="p-2 -ml-2 rtl:-ml-0 rtl:-mr-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 lg:hidden shrink-0"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-
             <div className="lg:hidden rounded-lg dark:bg-[#FAF8F3] dark:px-1.5 dark:py-1 shrink-0">
               <img
                 src="/assets/aistudio/Brit_gold_c815fbe0.png"
                 alt={t.brandName}
                 referrerPolicy="no-referrer"
-                className="h-7 w-auto object-contain"
+                className="h-6 sm:h-7 w-auto object-contain"
               />
             </div>
 
@@ -367,10 +370,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 onClick={onOpenSettings}
                 aria-label={t.agentSettings}
                 title={t.agentSettings}
-                className={`p-2 rounded-lg border transition-colors ${
+                className={`p-2 rounded-full lg:rounded-lg border transition-colors ${
                   activeTab === 'agent-settings'
-                    ? 'border-gold-400/60 bg-gold-500/12 text-gold-700 dark:text-gold-300'
-                    : 'border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+                    ? 'border-gold-400/60 bg-gold-500/15 text-gold-700 dark:text-gold-300 backdrop-blur-md lg:backdrop-blur-none'
+                    : 'border-slate-200/80 dark:border-white/12 bg-white/70 dark:bg-slate-900/60 lg:bg-white lg:dark:bg-slate-800/80 backdrop-blur-md lg:backdrop-blur-none text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
                 <Settings className="w-4 h-4" />
