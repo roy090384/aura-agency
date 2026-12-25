@@ -271,7 +271,11 @@ export default function App() {
   const [rosterDivision, setRosterDivision] = useState<RosterDivision>('female');
   const [alertsSubTab, setAlertsSubTab] = useState<'contracts' | 'birthdays'>('contracts');
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    try {
+      return localStorage.getItem('aura_agency_theme_v1') === 'dark';
+    } catch {
+      return false;
+    }
   });
 
   // Firebase Auth, Workspace RBAC & Cloud Syncing state
@@ -476,12 +480,21 @@ export default function App() {
     setLanguage(prev => (prev === 'en' ? 'he' : 'en'));
   };
 
-  // Sync dark mode class on document element
+  // Sync dark mode class, mobile theme-color meta tag, and local preference
   useEffect(() => {
     if (isDarkMode) {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem('aura_agency_theme_v1', isDarkMode ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', isDarkMode ? '#090D16' : '#F7F8FA');
     }
   }, [isDarkMode]);
 

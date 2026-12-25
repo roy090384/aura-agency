@@ -347,7 +347,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5">
           <div>
             <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {isHe ? 'מרכז שליטה מאוחד — סוכנות BRIT SPORT GROUP' : 'Unified Agency Command'}
+              BRIT SPORT GROUP CRM
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {isHe
