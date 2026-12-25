@@ -292,6 +292,7 @@ export interface Player {
   assignedAgent?: string;
   socialMediaUrl?: string;
   notes?: string;
+  talkLogs?: ConversationLog[];
   videoHighlightsUrl?: string;
   goals?: number;
   assists?: number;
@@ -300,6 +301,22 @@ export interface Player {
   femaleRegData?: FemalePlayerRegulationData;
   maleRegData?: MalePlayerRegulationData;
   createdAt: string;
+}
+
+export const MAX_PLAYER_TALK_LOGS = 50;
+
+export function getLatestTalkLog(
+  player: Pick<Player, 'talkLogs'> | null | undefined
+): ConversationLog | null {
+  const logs = player?.talkLogs;
+  if (!Array.isArray(logs) || logs.length === 0) return null;
+  // Sort by date descending, preserving later array items first on same-day tie
+  return logs
+    .map((entry, idx) => ({ entry, idx }))
+    .sort((a, b) => {
+      const cmp = (b.entry.date || '').localeCompare(a.entry.date || '');
+      return cmp !== 0 ? cmp : b.idx - a.idx;
+    })[0].entry;
 }
 
 export function getPlayerParentClubName(

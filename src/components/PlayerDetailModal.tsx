@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Player, AgentProfile, Language, Currency, TrackedPlayer, TrainingAgreementData, getPlayerParentClubName, getPlayerPlayingClubName, isPlayerActiveInAgency } from '../types/player';
+import { Player, AgentProfile, Language, Currency, TrackedPlayer, TrainingAgreementData, getPlayerParentClubName, getPlayerPlayingClubName, isPlayerActiveInAgency, getLatestTalkLog } from '../types/player';
+import { getTalkChannelLabel, getPlayerStatusToneClass, getPlayerStatusDotClass, renderChannelIcon } from './PlayerTalkLogModal';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import { TrainingAgreementPanel } from './TrainingAgreementPanel';
 import { 
@@ -48,7 +49,9 @@ import {
   Globe,
   ArrowUpRight,
   Archive,
-  RotateCcw
+  RotateCcw,
+  MessageSquarePlus,
+  ArrowRight
 } from 'lucide-react';
 import { findCountry } from '../data/countries';
 import { getPlayerBirthdayInfo } from '../utils/birthdayAlerts';
@@ -65,6 +68,7 @@ interface PlayerDetailModalProps {
   onRequestDelete: (player: Player) => void;
   onArchive?: (player: Player) => void;
   onRestore?: (player: Player) => void;
+  onOpenTalkLog?: (player: Player) => void;
   onWatchVideo: (title: string, videoUrl: string, player: Player) => void;
   language?: Language;
   currency?: Currency;
@@ -93,6 +97,7 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
   onRequestDelete,
   onArchive,
   onRestore,
+  onOpenTalkLog,
   onWatchVideo,
   language = 'en',
   currency = 'EUR',
@@ -449,6 +454,82 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
         <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3.5 overflow-y-auto [scrollbar-gutter:stable]">
           {activeTab === 'overview' && (
             <div className="space-y-3.5">
+              {/* Prominent Latest Status & Talk Log Banner */}
+              {(() => {
+                const latestTalk = getLatestTalkLog(player);
+                const talkCount = Array.isArray(player.talkLogs) ? player.talkLogs.length : 0;
+                return (
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/50 p-3.5 space-y-2 shadow-2xs">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          {isHe ? 'סטטוס עדכני' : 'Latest Status'}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-xs font-bold ${getPlayerStatusToneClass(
+                            player.status
+                          )}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${getPlayerStatusDotClass(player.status)}`} />
+                          <span>{statusLabel}</span>
+                        </span>
+                      </div>
+
+                      {onOpenTalkLog && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenTalkLog(player)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-gold-600 dark:hover:bg-gold-500 text-white text-xs font-bold transition-colors"
+                        >
+                          <MessageSquarePlus className="w-3.5 h-3.5" />
+                          <span>
+                            {talkCount > 0
+                              ? isHe
+                                ? `יומן שיחות (${talkCount})`
+                                : `Talk Log (${talkCount})`
+                              : isHe
+                              ? 'הוסף שיחה'
+                              : 'Add Talk Log'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    {latestTalk ? (
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-700/70 space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+                            {renderChannelIcon(latestTalk.channel, 'w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400')}
+                            <span>{getTalkChannelLabel(latestTalk.channel, isHe)}</span>
+                          </span>
+                          <span className="font-mono-tabular">
+                            {formatDatePretty(latestTalk.date)} · {latestTalk.loggedBy}
+                          </span>
+                        </div>
+                        <p className="text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                          {latestTalk.summary}
+                        </p>
+                        {latestTalk.nextAction && (
+                          <div className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/50 text-[11px] font-semibold text-amber-900 dark:text-amber-300">
+                            <ArrowRight className="w-3.5 h-3.5 shrink-0 mt-0.5 rtl:rotate-180" />
+                            <span>
+                              {isHe ? 'צעד הבא: ' : 'Next: '}
+                              {latestTalk.nextAction}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="pt-1.5 border-t border-slate-100 dark:border-slate-700/70 text-[11px] text-slate-400 italic">
+                        {isHe
+                          ? 'אין עדיין רשומות שיחה עבור שחקן/ית זה.'
+                          : 'No talk log entries recorded yet for this player.'}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Compact 4-Column Quick Vitals Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 min-w-0">
@@ -1024,6 +1105,24 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
 
           {canEditPlayers && (
             <div className="flex items-center gap-2 flex-wrap justify-end">
+              {onOpenTalkLog && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTalkLog(player)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-gold-300/80 dark:border-gold-700/60 bg-gold-50/70 dark:bg-gold-950/30 hover:bg-gold-100 dark:hover:bg-gold-950/50 text-gold-900 dark:text-gold-200 transition-colors"
+                >
+                  <MessageSquarePlus className="w-3.5 h-3.5" />
+                  <span>
+                    {Array.isArray(player.talkLogs) && player.talkLogs.length > 0
+                      ? isHe
+                        ? `שיחות (${player.talkLogs.length})`
+                        : `Talk Log (${player.talkLogs.length})`
+                      : isHe
+                      ? 'הוסף שיחה'
+                      : 'Talk Log'}
+                  </span>
+                </button>
+              )}
               {isPlayerActiveInAgency(player) ? (
                 <>
                   {onArchive && (

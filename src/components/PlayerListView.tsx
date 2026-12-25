@@ -7,8 +7,14 @@ import {
   Currency,
   getPlayerParentClubName,
   getPlayerPlayingClubName,
-  isPlayerActiveInAgency
+  isPlayerActiveInAgency,
+  getLatestTalkLog
 } from '../types/player';
+import {
+  getTalkChannelLabel,
+  getPlayerStatusToneClass,
+  getPlayerStatusDotClass
+} from './PlayerTalkLogModal';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import {
   getContractDaysRemaining,
@@ -54,7 +60,8 @@ import {
   Calculator,
   SlidersHorizontal,
   RotateCcw,
-  Archive
+  Archive,
+  MessageSquarePlus
 } from 'lucide-react';
 
 export type RosterDivision = 'female' | 'male' | 'all' | 'archive';
@@ -77,6 +84,7 @@ interface PlayerListViewProps {
   onQuickExtend: (player: Player, rosterType: 'female' | 'male') => void;
   onArchivePlayer?: (player: Player, rosterType: 'female' | 'male') => void;
   onRestorePlayer?: (player: Player, rosterType: 'female' | 'male') => void;
+  onOpenTalkLog?: (player: Player, rosterType: 'female' | 'male') => void;
   onOpenAddPlayer: (rosterType: 'female' | 'male') => void;
   onUpdateYouthCategory: (playerId: string, category: YouthCategory, rosterType: 'female' | 'male') => void;
   onWatchVideo?: (player: Player, rosterType: 'female' | 'male') => void;
@@ -102,6 +110,7 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
   onQuickExtend,
   onArchivePlayer,
   onRestorePlayer,
+  onOpenTalkLog,
   onOpenAddPlayer,
   onUpdateYouthCategory,
   onWatchVideo,
@@ -1166,19 +1175,14 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                               · {isMale ? t.menYouthDivision : t.womenDivision}
                             </span>
                           )}
-                          {player.status !== 'Active' && (
-                            <span
-                              className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                                player.status === 'Injured'
-                                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
-                                  : player.status === 'On Loan'
-                                  ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300'
-                                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                              }`}
-                            >
-                              {statusTranslations[language][player.status] || player.status}
-                            </span>
-                          )}
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${getPlayerStatusToneClass(
+                              player.status
+                            )}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${getPlayerStatusDotClass(player.status)}`} />
+                            <span>{statusTranslations[language][player.status] || player.status}</span>
+                          </span>
                         </div>
 
                         <div className="mt-1 flex items-center gap-1.5 flex-wrap text-xs text-slate-500 dark:text-slate-400">
@@ -1212,6 +1216,27 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                             {player.archiveReason}
                           </p>
                         )}
+                        {(() => {
+                          const latestTalk = getLatestTalkLog(player);
+                          if (!latestTalk) return null;
+                          return (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onOpenTalkLog?.(player, rosterType);
+                              }}
+                              className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 hover:text-gold-700 dark:hover:text-gold-300 text-left rtl:text-right max-w-full"
+                              title={latestTalk.summary}
+                            >
+                              <MessageSquarePlus className="w-3 h-3 text-gold-600 dark:text-gold-400 shrink-0" />
+                              <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                                {formatDatePretty(latestTalk.date)}
+                              </span>
+                              <span className="truncate">{latestTalk.summary}</span>
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
 
@@ -1251,17 +1276,37 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={e => {
-                          e.stopPropagation();
-                          onSelectPlayer(player, rosterType);
-                        }}
-                        title={t.viewDossier}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                      >
-                        <Eye className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        {onOpenTalkLog && (
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              onOpenTalkLog(player, rosterType);
+                            }}
+                            title={isHe ? 'יומן שיחות' : 'Talk Log'}
+                            className="relative p-1.5 rounded-lg text-slate-400 hover:text-gold-700 dark:hover:text-gold-300 hover:bg-gold-50 dark:hover:bg-gold-950/40 transition-colors"
+                          >
+                            <MessageSquarePlus className="w-4 h-4" />
+                            {Array.isArray(player.talkLogs) && player.talkLogs.length > 0 && (
+                              <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-gold-600 text-white text-[9px] font-bold flex items-center justify-center font-mono-tabular">
+                                {player.talkLogs.length}
+                              </span>
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            onSelectPlayer(player, rosterType);
+                          }}
+                          title={t.viewDossier}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1283,6 +1328,7 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                 onRequestDeletePlayer={onRequestDeletePlayer}
                 onArchivePlayer={onArchivePlayer}
                 onRestorePlayer={onRestorePlayer}
+                onOpenTalkLog={onOpenTalkLog}
                 onWatchVideo={
                   onWatchVideo && inspectedEntry
                     ? p => onWatchVideo(p, inspectedEntry.rosterType)
@@ -1343,6 +1389,14 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                       ? (p, rt) => {
                           setIsMobileInspectorOpen(false);
                           onRestorePlayer(p, rt);
+                        }
+                      : undefined
+                  }
+                  onOpenTalkLog={
+                    onOpenTalkLog
+                      ? (p, rt) => {
+                          setIsMobileInspectorOpen(false);
+                          onOpenTalkLog(p, rt);
                         }
                       : undefined
                   }
@@ -1589,22 +1643,12 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                       <td className="py-3 px-4">
                         <div className="flex flex-col items-start rtl:items-end gap-1 max-w-[220px]">
                           <span
-                            className={`inline-block whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium ${
-                              player.status === 'Active'
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                                : player.status === 'Injured'
-                                ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
-                                : player.status === 'On Loan'
-                                ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300'
-                                : player.status === 'Pending Renewal' ||
-                                  player.status === 'Negotiating'
-                                ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 font-semibold'
-                                : player.status === 'Retired' || player.status === 'Left Agency'
-                                ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                            }`}
+                            className={`inline-flex items-center gap-1.5 whitespace-nowrap px-2 py-0.5 rounded-md border text-xs font-bold ${getPlayerStatusToneClass(
+                              player.status
+                            )}`}
                           >
-                            {statusTranslations[language][player.status] || player.status}
+                            <span className={`w-1.5 h-1.5 rounded-full ${getPlayerStatusDotClass(player.status)}`} />
+                            <span>{statusTranslations[language][player.status] || player.status}</span>
                           </span>
                           {division === 'archive' && (player.archivedAt || player.archiveReason) && (
                             <div className="text-[11px] leading-snug text-amber-800 dark:text-amber-300/90">
@@ -1623,6 +1667,23 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                               )}
                             </div>
                           )}
+                          {(() => {
+                            const latestTalk = getLatestTalkLog(player);
+                            if (!latestTalk) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => onOpenTalkLog?.(player, rosterType)}
+                                className="text-[11px] leading-snug text-slate-600 dark:text-slate-300 hover:text-gold-700 dark:hover:text-gold-300 text-left rtl:text-right"
+                                title={latestTalk.summary}
+                              >
+                                <span className="block font-mono-tabular text-[10px] text-slate-400">
+                                  {formatDatePretty(latestTalk.date)} · {getTalkChannelLabel(latestTalk.channel, isHe)}
+                                </span>
+                                <span className="line-clamp-2 break-words">{latestTalk.summary}</span>
+                              </button>
+                            );
+                          })()}
                         </div>
                       </td>
 
@@ -1666,6 +1727,16 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
 
                       <td className="py-3 px-4 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1">
+                          {onOpenTalkLog && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenTalkLog(player, rosterType)}
+                              className="relative p-1.5 text-slate-500 dark:text-slate-400 hover:text-gold-700 dark:hover:text-gold-300 hover:bg-gold-50 dark:hover:bg-gold-950/40 rounded-md transition-colors"
+                              title={isHe ? 'יומן שיחות' : 'Talk Log'}
+                            >
+                              <MessageSquarePlus className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             onClick={() => onSelectPlayer(player, rosterType)}
                             className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
@@ -1749,19 +1820,12 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-1.5">
                       <span
-                        className={`text-xs px-2 py-0.5 rounded font-medium ${
-                          player.status === 'Active'
-                            ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                            : player.status === 'Injured'
-                            ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
-                            : player.status === 'On Loan'
-                            ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300'
-                            : player.status === 'Retired' || player.status === 'Left Agency'
-                            ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
+                        className={`inline-flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-md border font-bold ${getPlayerStatusToneClass(
+                          player.status
+                        )}`}
                       >
-                        {statusTranslations[language][player.status] || player.status}
+                        <span className={`w-1.5 h-1.5 rounded-full ${getPlayerStatusDotClass(player.status)}`} />
+                        <span>{statusTranslations[language][player.status] || player.status}</span>
                       </span>
 
                       <span
@@ -1845,6 +1909,52 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                       </p>
                     </div>
                   )}
+
+                  {(() => {
+                    const latestTalk = getLatestTalkLog(player);
+                    const talkCount = Array.isArray(player.talkLogs) ? player.talkLogs.length : 0;
+                    return (
+                      <div className="mb-3 p-2.5 rounded-lg bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/70 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            {isHe ? 'עדכון שיחה אחרון' : 'Latest Talk'}
+                          </span>
+                          {onOpenTalkLog && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenTalkLog(player, rosterType)}
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-gold-700 dark:text-gold-300 hover:underline"
+                            >
+                              <MessageSquarePlus className="w-3 h-3" />
+                              <span>
+                                {talkCount > 0
+                                  ? isHe
+                                    ? `(${talkCount}) פתח`
+                                    : `Open (${talkCount})`
+                                  : isHe
+                                  ? 'הוסף'
+                                  : 'Add'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                        {latestTalk ? (
+                          <>
+                            <div className="text-[10px] font-mono-tabular text-slate-500 dark:text-slate-400">
+                              {formatDatePretty(latestTalk.date)} · {getTalkChannelLabel(latestTalk.channel, isHe)}
+                            </div>
+                            <p className="text-[11px] text-slate-700 dark:text-slate-200 leading-snug line-clamp-2 break-words">
+                              {latestTalk.summary}
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-[11px] text-slate-400 italic">
+                            {isHe ? 'אין שיחות רשומות עדיין' : 'No talk logged yet'}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs space-y-1.5 mb-4">
                     <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
@@ -1959,6 +2069,17 @@ export const PlayerListView: React.FC<PlayerListViewProps> = ({
                   >
                     {t.viewDossier}
                   </button>
+
+                  {onOpenTalkLog && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenTalkLog(player, rosterType)}
+                      title={isHe ? 'יומן שיחות' : 'Talk Log'}
+                      className="p-1.5 rounded-lg border border-gold-300/80 dark:border-gold-700/60 text-gold-700 dark:text-gold-300 hover:bg-gold-50 dark:hover:bg-gold-950/40 transition-colors"
+                    >
+                      <MessageSquarePlus className="w-4 h-4" />
+                    </button>
+                  )}
 
                   {canEditPlayers && (
                     <>

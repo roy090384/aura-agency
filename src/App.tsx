@@ -18,7 +18,8 @@ import {
   TeamMemberRule,
   WorkspacePermissions,
   getPlayerPlayingClubName,
-  isPlayerActiveInAgency
+  isPlayerActiveInAgency,
+  MAX_PLAYER_TALK_LOGS
 } from './types/player';
 import { INITIAL_PLAYERS, INITIAL_PROSPECTS } from './data/mockPlayers';
 import { INITIAL_TRACKED_PLAYERS } from './data/mockTrackedPlayers';
@@ -60,6 +61,7 @@ import { ConversationLogModal } from './components/ConversationLogModal';
 import { QuickExtendModal } from './components/QuickExtendModal';
 import { PlayerDetailModal } from './components/PlayerDetailModal';
 import { ArchivePlayerModal } from './components/ArchivePlayerModal';
+import { PlayerTalkLogModal } from './components/PlayerTalkLogModal';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { AuthModal } from './components/AuthModal';
 import { LoginPortalView } from './components/LoginPortalView';
@@ -356,6 +358,11 @@ export default function App() {
   // Mobile sidebar drawer state & Desktop icon-rail collapse state
   const [isOpenMobileSidebar, setIsOpenMobileSidebar] = useState(false);
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
+  const [talkLogTarget, setTalkLogTarget] = useState<{
+    isOpen: boolean;
+    playerId: string | null;
+    rosterType: 'female' | 'male';
+  }>({ isOpen: false, playerId: null, rosterType: 'female' });
   const [lastScoutingTab, setLastScoutingTab] = useState<'female-scouting' | 'male-scouting'>(
     'female-scouting'
   );
@@ -1534,6 +1541,83 @@ export default function App() {
     );
   };
 
+  const handleOpenPlayerTalkLog = (player: Player, rosterType: 'female' | 'male') => {
+    setTalkLogTarget({ isOpen: true, playerId: player.id, rosterType });
+  };
+
+  const handleAddPlayerTalkLog = (
+    playerId: string,
+    rosterType: 'female' | 'male',
+    newLog: ConversationLog
+  ) => {
+    if (currentUser && !permissions.canEditPlayers) return;
+    const sourceList = rosterType === 'male' ? malePlayers : players;
+    const existing = sourceList.find(p => p.id === playerId);
+    if (!existing) return;
+
+    const currentLogs = Array.isArray(existing.talkLogs) ? existing.talkLogs : [];
+    const nextLogs = [...currentLogs, newLog].slice(-MAX_PLAYER_TALK_LOGS);
+    const updatedPlayer: Player = {
+      ...existing,
+      talkLogs: nextLogs
+    };
+
+    if (rosterType === 'male') {
+      setMalePlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        saveMalePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    } else {
+      setPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        savePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    }
+
+    if (detailPlayer?.id === playerId) {
+      setDetailPlayer(updatedPlayer);
+    }
+
+    showToast(
+      language === 'he'
+        ? `רשומת שיחה נוספה עבור ${updatedPlayer.name}.`
+        : `Talk log entry added for ${updatedPlayer.name}.`
+    );
+  };
+
+  const handleDeletePlayerTalkLog = (
+    playerId: string,
+    rosterType: 'female' | 'male',
+    logId: string
+  ) => {
+    if (currentUser && !permissions.canEditPlayers) return;
+    const sourceList = rosterType === 'male' ? malePlayers : players;
+    const existing = sourceList.find(p => p.id === playerId);
+    if (!existing) return;
+
+    const currentLogs = Array.isArray(existing.talkLogs) ? existing.talkLogs : [];
+    const updatedPlayer: Player = {
+      ...existing,
+      talkLogs: currentLogs.filter(entry => entry.id !== logId)
+    };
+
+    if (rosterType === 'male') {
+      setMalePlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        saveMalePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    } else {
+      setPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        savePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    }
+
+    if (detailPlayer?.id === playerId) {
+      setDetailPlayer(updatedPlayer);
+    }
+  };
+
   const handleUpdateYouthCategory = (playerId: string, category: YouthCategory, rosterType: 'female' | 'male' = 'female') => {
     if (currentUser && !permissions.canEditPlayers) return;
     let updatedPlayer: Player | undefined;
@@ -2555,6 +2639,7 @@ export default function App() {
             }}
             onArchivePlayer={permissions.canEditPlayers ? handleRequestArchivePlayer : undefined}
             onRestorePlayer={permissions.canEditPlayers ? handleRestoreArchivedPlayer : undefined}
+            onOpenTalkLog={handleOpenPlayerTalkLog}
             onOpenAddPlayer={rosterType => {
               if (!permissions.canCreatePlayers) return;
               setPlayerModalRosterType(rosterType);
@@ -2985,10 +3070,30 @@ export default function App() {
         trackedPlayers={trackedPlayers}
         onSaveTrainingAgreement={permissions.canEditPlayers ? handleSaveTrainingAgreement : undefined}
         onSaveNotes={permissions.canEditPlayers ? handleSavePlayerNotes : undefined}
+        onOpenTalkLog={p => handleOpenPlayerTalkLog(p, detailPlayerRosterType)}
         onNavigateToTracker={() => {
           setDetailPlayer(null);
           setActiveTab('tracker');
         }}
+      />
+
+      {/* Per-Player Talk Log Modal */}
+      <PlayerTalkLogModal
+        isOpen={talkLogTarget.isOpen}
+        onClose={() => setTalkLogTarget(prev => ({ ...prev, isOpen: false }))}
+        player={
+          talkLogTarget.playerId
+            ? (talkLogTarget.rosterType === 'male' ? malePlayers : players).find(
+                p => p.id === talkLogTarget.playerId
+              ) || null
+            : null
+        }
+        rosterType={talkLogTarget.rosterType}
+        onAddLog={handleAddPlayerTalkLog}
+        onDeleteLog={permissions.canEditPlayers ? handleDeletePlayerTalkLog : undefined}
+        defaultAuthor={currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Agent'}
+        canEditPlayers={permissions.canEditPlayers}
+        language={language}
       />
 
       {/* Archive / Exit Note Modal */}

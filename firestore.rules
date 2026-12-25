@@ -58,6 +58,7 @@ service cloud.firestore {
         && (!('archiveReason' in data) || (data.archiveReason is string && data.archiveReason.size() <= 1024))
         && (!('archivedAt' in data) || (data.archivedAt is string && data.archivedAt.size() <= 32))
         && (!('previousStatus' in data) || (data.previousStatus is string && data.previousStatus.size() <= 32))
+        && (!('talkLogs' in data) || (data.talkLogs is list && data.talkLogs.size() <= 50))
         && (!('trainingAgreement' in data) || (
           data.trainingAgreement is map
           && (!('releaseClubs' in data.trainingAgreement) || (data.trainingAgreement.releaseClubs is list && data.trainingAgreement.releaseClubs.size() <= 25))

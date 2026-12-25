@@ -6,8 +6,15 @@ import {
   Currency,
   getPlayerParentClubName,
   getPlayerPlayingClubName,
-  isPlayerActiveInAgency
+  isPlayerActiveInAgency,
+  getLatestTalkLog
 } from '../types/player';
+import {
+  getTalkChannelLabel,
+  getPlayerStatusToneClass,
+  getPlayerStatusDotClass,
+  renderChannelIcon
+} from './PlayerTalkLogModal';
 import { findAgentProfile } from '../data/defaultAgents';
 import {
   getContractDaysRemaining,
@@ -54,7 +61,9 @@ import {
   X,
   Users,
   Archive,
-  RotateCcw
+  RotateCcw,
+  MessageSquarePlus,
+  ArrowRight
 } from 'lucide-react';
 
 interface PlayerQuickInspectorProps {
@@ -70,6 +79,7 @@ interface PlayerQuickInspectorProps {
   onRequestDeletePlayer: (player: Player, rosterType: 'female' | 'male') => void;
   onArchivePlayer?: (player: Player, rosterType: 'female' | 'male') => void;
   onRestorePlayer?: (player: Player, rosterType: 'female' | 'male') => void;
+  onOpenTalkLog?: (player: Player, rosterType: 'female' | 'male') => void;
   onWatchVideo?: (player: Player) => void;
   onCloseMobileDrawer?: () => void;
   language: Language;
@@ -94,6 +104,7 @@ export const PlayerQuickInspector: React.FC<PlayerQuickInspectorProps> = ({
   onRequestDeletePlayer,
   onArchivePlayer,
   onRestorePlayer,
+  onOpenTalkLog,
   onWatchVideo,
   onCloseMobileDrawer,
   language,
@@ -139,6 +150,8 @@ export const PlayerQuickInspector: React.FC<PlayerQuickInspectorProps> = ({
   const hasEuPassport = isEuCountry(player.nationality, player.countryCode);
   const agentObj = findAgentProfile(agents, player.assignedAgent);
   const socialLink = normalizeSocialUrl(player.socialMediaUrl);
+  const latestTalk = getLatestTalkLog(player);
+  const talkCount = Array.isArray(player.talkLogs) ? player.talkLogs.length : 0;
 
   const valResolved = resolvePlayerMarketValuation(
     player,
@@ -376,6 +389,76 @@ export const PlayerQuickInspector: React.FC<PlayerQuickInspectorProps> = ({
             </p>
           </div>
         )}
+
+        {/* Prominent Latest Status & Talk Log Card */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/45 p-3 space-y-2 shadow-2xs">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                {isHe ? 'סטטוס עדכני' : 'Latest Status'}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-bold ${getPlayerStatusToneClass(
+                  player.status
+                )}`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${getPlayerStatusDotClass(player.status)}`} />
+                <span>{statusLabel}</span>
+              </span>
+            </div>
+
+            {onOpenTalkLog && (
+              <button
+                type="button"
+                onClick={() => onOpenTalkLog(player, rosterType)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-gold-600 dark:hover:bg-gold-500 text-white text-[11px] font-bold transition-colors shrink-0"
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5" />
+                <span>
+                  {talkCount > 0
+                    ? isHe
+                      ? `יומן שיחות (${talkCount})`
+                      : `Talk Log (${talkCount})`
+                    : isHe
+                    ? 'הוסף שיחה'
+                    : 'Log Talk'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {latestTalk ? (
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-700/60 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
+                  {renderChannelIcon(latestTalk.channel, 'w-3 h-3 text-emerald-600 dark:text-emerald-400')}
+                  <span>{getTalkChannelLabel(latestTalk.channel, isHe)}</span>
+                </span>
+                <span className="font-mono-tabular">
+                  {formatDatePretty(latestTalk.date)} · {latestTalk.loggedBy}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed line-clamp-3 break-words">
+                {latestTalk.summary}
+              </p>
+              {latestTalk.nextAction && (
+                <div className="flex items-start gap-1 text-[10px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/35 px-2 py-1 rounded-md">
+                  <ArrowRight className="w-3 h-3 shrink-0 mt-0.5 rtl:rotate-180" />
+                  <span className="line-clamp-1">
+                    {isHe ? 'צעד הבא: ' : 'Next: '}
+                    {latestTalk.nextAction}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="pt-1.5 border-t border-slate-100 dark:border-slate-700/60 text-[11px] text-slate-400 italic">
+              {isHe
+                ? 'עדיין לא נרשמו שיחות. לחץ/י על "הוסף שיחה" לתיעוד העדכון האחרון.'
+                : 'No talk entries logged yet. Click "Log Talk" to record the latest update.'}
+            </p>
+          )}
+        </div>
 
         {/* 3-Column Vitals Strip */}
         <div className="grid grid-cols-3 divide-x rtl:divide-x-reverse divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
