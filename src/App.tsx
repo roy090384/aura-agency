@@ -1618,6 +1618,52 @@ export default function App() {
     }
   };
 
+  const handleTogglePlayerTalkActionDone = (
+    playerId: string,
+    rosterType: 'female' | 'male',
+    logId: string,
+    done: boolean
+  ) => {
+    if (currentUser && !permissions.canEditPlayers) return;
+    const sourceList = rosterType === 'male' ? malePlayers : players;
+    const existing = sourceList.find(p => p.id === playerId);
+    if (!existing) return;
+
+    const currentLogs = Array.isArray(existing.talkLogs) ? existing.talkLogs : [];
+    const updatedPlayer: Player = {
+      ...existing,
+      talkLogs: currentLogs.map(entry =>
+        entry.id === logId ? { ...entry, nextActionDone: done } : entry
+      )
+    };
+
+    if (rosterType === 'male') {
+      setMalePlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        saveMalePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    } else {
+      setPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        savePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    }
+
+    if (detailPlayer?.id === playerId) {
+      setDetailPlayer(updatedPlayer);
+    }
+
+    showToast(
+      done
+        ? language === 'he'
+          ? `המעקב סומן כבוצע עבור ${updatedPlayer.name}.`
+          : `Follow-up marked done for ${updatedPlayer.name}.`
+        : language === 'he'
+        ? `המעקב נפתח מחדש עבור ${updatedPlayer.name}.`
+        : `Follow-up reopened for ${updatedPlayer.name}.`
+    );
+  };
+
   const handleUpdateYouthCategory = (playerId: string, category: YouthCategory, rosterType: 'female' | 'male' = 'female') => {
     if (currentUser && !permissions.canEditPlayers) return;
     let updatedPlayer: Player | undefined;
@@ -2221,6 +2267,41 @@ export default function App() {
     showToast(language === 'he' ? 'סיכום שיחה חדש נוסף ליומן.' : 'New interaction note logged.');
   };
 
+  const handleToggleProspectTalkActionDone = (
+    prospectId: string,
+    logId: string,
+    done: boolean
+  ) => {
+    if (currentUser && !permissions.canAccessScouting) return;
+    let updatedProspect: TalkProspect | undefined;
+    setProspects(prev =>
+      prev.map(p => {
+        if (p.id === prospectId) {
+          updatedProspect = {
+            ...p,
+            conversationHistory: p.conversationHistory.map(entry =>
+              entry.id === logId ? { ...entry, nextActionDone: done } : entry
+            )
+          };
+          return updatedProspect;
+        }
+        return p;
+      })
+    );
+    if (currentUser && workspaceUid && updatedProspect) {
+      saveProspectToFirestore(workspaceUid, updatedProspect).catch(handleBackgroundQuotaError);
+    }
+    showToast(
+      done
+        ? language === 'he'
+          ? 'פעולת ההמשך סומנה כבוצעה.'
+          : 'Prospect follow-up marked done.'
+        : language === 'he'
+        ? 'פעולת ההמשך נפתחה מחדש.'
+        : 'Prospect follow-up reopened.'
+    );
+  };
+
   // Convert "In Talk With" Prospect to Signed Agency Player and MOVE to Agency Roster!
   const handleSignProspectToRoster = (prospect: TalkProspect) => {
     if (currentUser && (!permissions.canAccessScouting || !permissions.canCreatePlayers)) return;
@@ -2589,6 +2670,13 @@ export default function App() {
               setPlayerToEdit(null);
               setIsPlayerModalOpen(true);
             }}
+            onOpenTalkLog={handleOpenPlayerTalkLog}
+            onTogglePlayerTalkActionDone={permissions.canEditPlayers ? handleTogglePlayerTalkActionDone : undefined}
+            onOpenProspectConversationLog={prospect => {
+              if (!permissions.canAccessScouting) return;
+              setConversationModalProspect(prospect);
+            }}
+            onToggleProspectTalkActionDone={permissions.canAccessScouting ? handleToggleProspectTalkActionDone : undefined}
             language={language}
             currency={currency}
             nextTransferWindowDate={nextTransferWindowDate}
@@ -3091,6 +3179,7 @@ export default function App() {
         rosterType={talkLogTarget.rosterType}
         onAddLog={handleAddPlayerTalkLog}
         onDeleteLog={permissions.canEditPlayers ? handleDeletePlayerTalkLog : undefined}
+        onToggleActionDone={permissions.canEditPlayers ? handleTogglePlayerTalkActionDone : undefined}
         defaultAuthor={currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Agent'}
         canEditPlayers={permissions.canEditPlayers}
         language={language}
@@ -3128,8 +3217,13 @@ export default function App() {
       <ConversationLogModal
         isOpen={!!conversationModalProspect}
         onClose={() => setConversationModalProspect(null)}
-        prospect={conversationModalProspect}
+        prospect={
+          conversationModalProspect
+            ? prospects.find(p => p.id === conversationModalProspect.id) || conversationModalProspect
+            : null
+        }
         onAddLog={handleAddConversationLog}
+        onToggleActionDone={permissions.canAccessScouting ? handleToggleProspectTalkActionDone : undefined}
       />
 
       {/* Firebase Cloud Sync & Auth Modal */}

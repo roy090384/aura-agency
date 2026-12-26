@@ -351,6 +351,8 @@ export interface ConversationLog {
   channel: 'Phone' | 'In-Person' | 'Video Call' | 'WhatsApp' | 'Club Meeting';
   summary: string;
   nextAction: string;
+  nextActionDueDate?: string;
+  nextActionDone?: boolean;
   loggedBy: string;
 }
 

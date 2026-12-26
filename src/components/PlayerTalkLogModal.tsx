@@ -19,7 +19,10 @@ import {
   Video,
   Users,
   Trash2,
-  ArrowRight
+  ArrowRight,
+  Check,
+  RotateCcw,
+  CalendarClock
 } from 'lucide-react';
 
 interface PlayerTalkLogModalProps {
@@ -29,6 +32,7 @@ interface PlayerTalkLogModalProps {
   rosterType: 'female' | 'male';
   onAddLog: (playerId: string, rosterType: 'female' | 'male', log: ConversationLog) => void;
   onDeleteLog?: (playerId: string, rosterType: 'female' | 'male', logId: string) => void;
+  onToggleActionDone?: (playerId: string, rosterType: 'female' | 'male', logId: string, done: boolean) => void;
   defaultAuthor?: string;
   canEditPlayers?: boolean;
   language: Language;
@@ -109,6 +113,7 @@ export const PlayerTalkLogModal: React.FC<PlayerTalkLogModalProps> = ({
   rosterType,
   onAddLog,
   onDeleteLog,
+  onToggleActionDone,
   defaultAuthor,
   canEditPlayers = true,
   language
@@ -120,6 +125,7 @@ export const PlayerTalkLogModal: React.FC<PlayerTalkLogModalProps> = ({
   const [channel, setChannel] = useState<ConversationLog['channel']>('Phone');
   const [summary, setSummary] = useState('');
   const [nextAction, setNextAction] = useState('');
+  const [nextActionDueDate, setNextActionDueDate] = useState('');
   const [loggedBy, setLoggedBy] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -129,6 +135,7 @@ export const PlayerTalkLogModal: React.FC<PlayerTalkLogModalProps> = ({
       setChannel('Phone');
       setSummary('');
       setNextAction('');
+      setNextActionDueDate('');
       setLoggedBy((player.assignedAgent || defaultAuthor || 'Agent').slice(0, 128));
       setFormError(null);
     }
@@ -179,18 +186,21 @@ export const PlayerTalkLogModal: React.FC<PlayerTalkLogModalProps> = ({
       return;
     }
 
+    const trimmedAction = nextAction.trim().slice(0, 400);
     const newLog: ConversationLog = {
       id: `ptl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       date: (date || todayIso).slice(0, 32),
       channel,
       summary: summary.trim().slice(0, 1000),
-      nextAction: nextAction.trim().slice(0, 400),
+      nextAction: trimmedAction,
+      ...(trimmedAction && nextActionDueDate ? { nextActionDueDate: nextActionDueDate.slice(0, 32) } : {}),
       loggedBy: (loggedBy.trim() || player.assignedAgent || defaultAuthor || 'Agent').slice(0, 128)
     };
 
     onAddLog(player.id, rosterType, newLog);
     setSummary('');
     setNextAction('');
+    setNextActionDueDate('');
     setFormError(null);
   };
 
@@ -328,22 +338,36 @@ export const PlayerTalkLogModal: React.FC<PlayerTalkLogModalProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  {isHe ? 'צעד הבא / מעקב' : 'Next Action / Follow-Up'}
-                </label>
-                <input
-                  type="text"
-                  maxLength={400}
-                  value={nextAction}
-                  onChange={e => setNextAction(e.target.value)}
-                  placeholder={
-                    isHe
-                      ? 'לדוגמה: לדבר עם המועדון ביום חמישי; לשלוח הצעה מעודכנת'
-                      : 'e.g. Call sporting director Thursday; send updated contract draft'
-                  }
-                  className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-gold-500/50"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isHe ? 'צעד הבא / מעקב' : 'Next Action / Follow-Up'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={400}
+                    value={nextAction}
+                    onChange={e => setNextAction(e.target.value)}
+                    placeholder={
+                      isHe
+                        ? 'לדוגמה: לדבר עם המועדון ביום חמישי; לשלוח הצעה מעודכנת'
+                        : 'e.g. Call sporting director Thursday; send updated contract draft'
+                    }
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-gold-500/50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isHe ? 'תאריך יעד (אופציונלי)' : 'Due Date (Optional)'}
+                  </label>
+                  <input
+                    type="date"
+                    value={nextActionDueDate}
+                    onChange={e => setNextActionDueDate(e.target.value)}
+                    disabled={!nextAction.trim()}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-gold-500/50"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1">
@@ -422,11 +446,59 @@ export const PlayerTalkLogModal: React.FC<PlayerTalkLogModalProps> = ({
                     </p>
 
                     {entry.nextAction && (
-                      <div className="flex items-start gap-1.5 p-2 rounded-lg bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/50 text-[11px] text-amber-900 dark:text-amber-300 font-medium">
-                        <ArrowRight className="w-3.5 h-3.5 shrink-0 mt-0.5 rtl:rotate-180" />
-                        <span>
-                          <strong>{isHe ? 'צעד הבא:' : 'Next:'}</strong> {entry.nextAction}
-                        </span>
+                      <div
+                        className={`flex items-start justify-between gap-2 p-2 rounded-lg border text-[11px] font-medium ${
+                          entry.nextActionDone
+                            ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-300'
+                            : 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200/80 dark:border-amber-900/50 text-amber-900 dark:text-amber-300'
+                        }`}
+                      >
+                        <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                          {entry.nextActionDone ? (
+                            <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <ArrowRight className="w-3.5 h-3.5 shrink-0 mt-0.5 rtl:rotate-180" />
+                          )}
+                          <div className="min-w-0 space-y-0.5">
+                            <span className={entry.nextActionDone ? 'line-through opacity-75' : ''}>
+                              <strong>{isHe ? 'צעד הבא:' : 'Next:'}</strong> {entry.nextAction}
+                            </span>
+                            {entry.nextActionDueDate && (
+                              <div className="flex items-center gap-1 text-[10px] font-mono tabular-nums opacity-85">
+                                <CalendarClock className="w-3 h-3 shrink-0" />
+                                <span>
+                                  {isHe ? 'יעד:' : 'Due:'} {formatDatePretty(entry.nextActionDueDate)}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {canEditPlayers && onToggleActionDone && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onToggleActionDone(player.id, rosterType, entry.id, !entry.nextActionDone)
+                            }
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 transition-colors ${
+                              entry.nextActionDone
+                                ? 'bg-white/80 dark:bg-slate-900/60 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-white'
+                                : 'bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300 dark:hover:bg-emerald-950/60'
+                            }`}
+                          >
+                            {entry.nextActionDone ? (
+                              <>
+                                <RotateCcw className="w-3 h-3" />
+                                <span>{isHe ? 'החזר לפתוח' : 'Reopen'}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Check className="w-3 h-3" />
+                                <span>{isHe ? 'בוצע' : 'Done'}</span>
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

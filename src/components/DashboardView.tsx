@@ -5,6 +5,7 @@ import {
   ForeignProspect,
   AgentProfile,
   TrackedPlayer,
+  ConversationLog,
   Language,
   Currency,
   NavigationTab,
@@ -22,7 +23,11 @@ import {
   getContractDaysRemaining,
   formatDatePretty
 } from '../utils/contractAlerts';
-import { TRANSLATIONS } from '../translations/translations';
+import {
+  TRANSLATIONS,
+  STATUS_TRANSLATIONS,
+  MALE_STATUS_TRANSLATIONS
+} from '../translations/translations';
 import {
   AlertTriangle,
   BellRing,
@@ -33,11 +38,20 @@ import {
   Play,
   Globe,
   CheckCircle2,
+  Check,
   Cake,
   UserPlus,
   Activity,
-  Calculator
+  Calculator,
+  ClipboardList,
+  CalendarClock
 } from 'lucide-react';
+import {
+  getPlayerStatusToneClass,
+  getPlayerStatusDotClass,
+  getTalkChannelLabel,
+  renderChannelIcon
+} from './PlayerTalkLogModal';
 import { getUpcomingBirthdays } from '../utils/birthdayAlerts';
 import { loadIfaClubs } from '../data/ifaClubs';
 import {
@@ -71,6 +85,15 @@ interface DashboardViewProps {
   onSelectForeignProspect: (prospect: ForeignProspect) => void;
   onOpenQuickExtend: (player: Player, rosterType: 'female' | 'male') => void;
   onOpenAddPlayer: (rosterType: 'female' | 'male') => void;
+  onOpenTalkLog?: (player: Player, rosterType: 'female' | 'male') => void;
+  onTogglePlayerTalkActionDone?: (
+    playerId: string,
+    rosterType: 'female' | 'male',
+    logId: string,
+    done: boolean
+  ) => void;
+  onOpenProspectConversationLog?: (prospect: TalkProspect) => void;
+  onToggleProspectTalkActionDone?: (prospectId: string, logId: string, done: boolean) => void;
   language: Language;
   currency?: Currency;
   nextTransferWindowDate?: string;
@@ -104,6 +127,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSelectForeignProspect,
   onOpenQuickExtend,
   onOpenAddPlayer,
+  onOpenTalkLog,
+  onTogglePlayerTalkActionDone,
+  onOpenProspectConversationLog,
+  onToggleProspectTalkActionDone,
   language,
   currency = 'EUR',
   nextTransferWindowDate = getDefaultNextTransferWindowDate(),
@@ -117,6 +144,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const [scope, setScope] = useState<DivisionScope>('all');
   const [pipelinePanelTab, setPipelinePanelTab] = useState<'foreign' | 'in-talk'>('foreign');
+  const [followUpSource, setFollowUpSource] = useState<'all' | 'roster' | 'prospects'>('all');
+  const [followUpAgentFilter, setFollowUpAgentFilter] = useState<string>('all');
+  const [showAllFollowUps, setShowAllFollowUps] = useState(false);
 
   const clubs = useMemo(() => loadIfaClubs(), []);
   const femaleCpiPct = useMemo(() => getSavedFemaleCpiPct(), []);
@@ -340,6 +370,153 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return foreignProspects;
   }, [staleForeignProspects, foreignProspects]);
 
+  // Pending Follow-Ups from Talk Logs (Active Roster + optional Recruitment Prospects)
+  const pendingFollowUpsData = useMemo(() => {
+    const parseIsoDayMs = (iso?: string): number | null => {
+      if (!iso) return null;
+      const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+      if (!match) return null;
+      return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    };
+
+    const now = new Date();
+    const todayMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const MS_PER_DAY = 86_400_000;
+
+    type FollowUpItem = {
+      key: string;
+      source: 'roster' | 'prospect';
+      rosterType: 'female' | 'male';
+      name: string;
+      club: string;
+      assignedAgent: string;
+      log: ConversationLog;
+      dueDiffDays: number | null;
+      ageDays: number | null;
+      player?: Player;
+      prospect?: TalkProspect;
+    };
+
+    const findLatestPendingLog = (logs: ConversationLog[] | undefined): ConversationLog | null => {
+      if (!Array.isArray(logs) || logs.length === 0) return null;
+      const ordered = logs
+        .map((entry, idx) => ({ entry, idx }))
+        .sort((a, b) => {
+          const cmp = (b.entry.date || '').localeCompare(a.entry.date || '');
+          return cmp !== 0 ? cmp : b.idx - a.idx;
+        });
+      const match = ordered.find(
+        x => Boolean(x.entry.nextAction && x.entry.nextAction.trim()) && !x.entry.nextActionDone
+      );
+      return match ? match.entry : null;
+    };
+
+    const allItems: FollowUpItem[] = [];
+
+    // 1. Active roster players in current division scope
+    for (const { player, rosterType } of visiblePlayers) {
+      if (!isPlayerActiveInAgency(player)) continue;
+      const pending = findLatestPendingLog(player.talkLogs);
+      if (!pending) continue;
+      const dueMs = parseIsoDayMs(pending.nextActionDueDate);
+      const logMs = parseIsoDayMs(pending.date);
+      allItems.push({
+        key: `roster-${rosterType}-${player.id}-${pending.id}`,
+        source: 'roster',
+        rosterType,
+        name: player.name,
+        club: getPlayerPlayingClubName(player) || (isHe ? 'שחקן/ית חופשי/ת' : 'Free Agent'),
+        assignedAgent: (player.assignedAgent || pending.loggedBy || '').trim(),
+        log: pending,
+        dueDiffDays: dueMs !== null ? Math.round((dueMs - todayMs) / MS_PER_DAY) : null,
+        ageDays: logMs !== null ? Math.max(0, Math.round((todayMs - logMs) / MS_PER_DAY)) : null,
+        player
+      });
+    }
+
+    // 2. Recruitment prospects (excluding Signed / Declined), gated by scouting access
+    if (perms.canAccessScouting) {
+      for (const prospect of prospects) {
+        if (prospect.talkStage === 'Signed' || prospect.talkStage === 'Declined') continue;
+        const pRosterType: 'female' | 'male' = prospect.gender === 'Male' ? 'male' : 'female';
+        if (scope === 'female' && pRosterType !== 'female') continue;
+        if (scope === 'male' && pRosterType !== 'male') continue;
+        const pending = findLatestPendingLog(prospect.conversationHistory);
+        if (!pending) continue;
+        const dueMs = parseIsoDayMs(pending.nextActionDueDate);
+        const logMs = parseIsoDayMs(pending.date);
+        allItems.push({
+          key: `prospect-${prospect.id}-${pending.id}`,
+          source: 'prospect',
+          rosterType: pRosterType,
+          name: prospect.name,
+          club: prospect.currentClub || (isHe ? 'מועמד/ת' : 'Prospect'),
+          assignedAgent: (prospect.assignedAgent || pending.loggedBy || '').trim(),
+          log: pending,
+          dueDiffDays: dueMs !== null ? Math.round((dueMs - todayMs) / MS_PER_DAY) : null,
+          ageDays: logMs !== null ? Math.max(0, Math.round((todayMs - logMs) / MS_PER_DAY)) : null,
+          prospect
+        });
+      }
+    }
+
+    // Sort: items with due dates first (overdue/earliest first), then undated items oldest-first
+    allItems.sort((a, b) => {
+      const aHasDue = a.dueDiffDays !== null;
+      const bHasDue = b.dueDiffDays !== null;
+      if (aHasDue && bHasDue) {
+        if (a.dueDiffDays! !== b.dueDiffDays!) return a.dueDiffDays! - b.dueDiffDays!;
+        return (a.log.date || '').localeCompare(b.log.date || '');
+      }
+      if (aHasDue !== bHasDue) return aHasDue ? -1 : 1;
+      return (a.log.date || '').localeCompare(b.log.date || '');
+    });
+
+    const rosterCount = allItems.filter(i => i.source === 'roster').length;
+    const prospectCount = allItems.filter(i => i.source === 'prospect').length;
+    const overdueCount = allItems.filter(i => i.dueDiffDays !== null && i.dueDiffDays < 0).length;
+    const dueTodayCount = allItems.filter(i => i.dueDiffDays === 0).length;
+
+    const agentsInList = Array.from(
+      new Set(allItems.map(i => i.assignedAgent).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+
+    const effectiveSource = !perms.canAccessScouting && followUpSource === 'prospects' ? 'roster' : followUpSource;
+    const filtered = allItems.filter(item => {
+      if (effectiveSource === 'roster' && item.source !== 'roster') return false;
+      if (effectiveSource === 'prospects' && item.source !== 'prospect') return false;
+      if (followUpAgentFilter !== 'all' && item.assignedAgent !== followUpAgentFilter) return false;
+      return true;
+    });
+
+    return {
+      allItems,
+      filtered,
+      rosterCount,
+      prospectCount,
+      overdueCount,
+      dueTodayCount,
+      agentsInList
+    };
+  }, [visiblePlayers, prospects, scope, perms.canAccessScouting, followUpSource, followUpAgentFilter, isHe]);
+
+  const effectiveFollowUpAgent =
+    followUpAgentFilter !== 'all' && !pendingFollowUpsData.agentsInList.includes(followUpAgentFilter)
+      ? 'all'
+      : followUpAgentFilter;
+
+  const visibleFollowUps = useMemo(() => {
+    const base =
+      effectiveFollowUpAgent === followUpAgentFilter
+        ? pendingFollowUpsData.filtered
+        : pendingFollowUpsData.allItems.filter(item => {
+            if (followUpSource === 'roster' && item.source !== 'roster') return false;
+            if (followUpSource === 'prospects' && item.source !== 'prospect') return false;
+            return true;
+          });
+    return base;
+  }, [pendingFollowUpsData, effectiveFollowUpAgent, followUpAgentFilter, followUpSource]);
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Unified Command Toolbar */}
@@ -554,6 +731,326 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Next Actions & Follow-Ups Strip (from Talk Logs) */}
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <ClipboardList className="w-4 h-4 text-gold-600 dark:text-gold-400 shrink-0" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+              {isHe ? 'פעולות הבאות ומעקבים' : 'Next Actions & Follow-Ups'}
+            </h2>
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold font-mono tabular-nums ${
+                pendingFollowUpsData.overdueCount > 0
+                  ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70'
+                  : visibleFollowUps.length > 0
+                  ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70'
+              }`}
+            >
+              {visibleFollowUps.length}
+            </span>
+            {pendingFollowUpsData.overdueCount > 0 && (
+              <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                {isHe
+                  ? `${pendingFollowUpsData.overdueCount} באיחור`
+                  : `${pendingFollowUpsData.overdueCount} overdue`}
+              </span>
+            )}
+            {pendingFollowUpsData.dueTodayCount > 0 && (
+              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                {isHe
+                  ? `${pendingFollowUpsData.dueTodayCount} להיום`
+                  : `${pendingFollowUpsData.dueTodayCount} due today`}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {perms.canAccessScouting && (
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80">
+                {(
+                  [
+                    { id: 'all', label: isHe ? 'הכל' : 'All', count: pendingFollowUpsData.allItems.length },
+                    { id: 'roster', label: isHe ? 'סגל' : 'Roster', count: pendingFollowUpsData.rosterCount },
+                    { id: 'prospects', label: isHe ? 'גיוס' : 'Prospects', count: pendingFollowUpsData.prospectCount }
+                  ] as const
+                ).map(opt => {
+                  const active = followUpSource === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setFollowUpSource(opt.id)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 ${
+                        active
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      <span className="font-mono tabular-nums text-[10px] text-slate-400">
+                        {opt.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {pendingFollowUpsData.agentsInList.length > 1 && (
+              <select
+                value={effectiveFollowUpAgent}
+                onChange={e => setFollowUpAgentFilter(e.target.value)}
+                aria-label={isHe ? 'סינון לפי סוכן' : 'Filter by agent'}
+                className="px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-gold-500/40"
+              >
+                <option value="all">{isHe ? 'כל הסוכנים' : 'All Agents'}</option>
+                {pendingFollowUpsData.agentsInList.map(agentName => (
+                  <option key={agentName} value={agentName}>
+                    {agentName}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+
+        {visibleFollowUps.length > 0 ? (
+          <>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              {(showAllFollowUps ? visibleFollowUps : visibleFollowUps.slice(0, 6)).map(item => {
+                const statusTranslations =
+                  item.rosterType === 'male' ? MALE_STATUS_TRANSLATIONS : STATUS_TRANSLATIONS;
+                const statusLabel = item.player
+                  ? statusTranslations[language][item.player.status] || item.player.status
+                  : item.prospect?.talkStage || '';
+
+                const urgencyBadge = (() => {
+                  if (item.dueDiffDays !== null) {
+                    if (item.dueDiffDays < 0) {
+                      return {
+                        label: isHe
+                          ? `איחור ${Math.abs(item.dueDiffDays)} ימ'`
+                          : `Overdue ${Math.abs(item.dueDiffDays)}d`,
+                        cls: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70'
+                      };
+                    }
+                    if (item.dueDiffDays === 0) {
+                      return {
+                        label: isHe ? 'להיום' : 'Due Today',
+                        cls: 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800/70'
+                      };
+                    }
+                    if (item.dueDiffDays === 1) {
+                      return {
+                        label: isHe ? 'מחר' : 'Due Tomorrow',
+                        cls: 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/70'
+                      };
+                    }
+                    return {
+                      label: isHe
+                        ? `יעד ${formatDatePretty(item.log.nextActionDueDate || '')}`
+                        : `Due ${formatDatePretty(item.log.nextActionDueDate || '')}`,
+                      cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    };
+                  }
+                  if (item.ageDays === 0) {
+                    return {
+                      label: isHe ? 'מהיום' : 'Today',
+                      cls: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    };
+                  }
+                  if (item.ageDays === 1) {
+                    return {
+                      label: isHe ? 'לפני יום' : '1d ago',
+                      cls: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    };
+                  }
+                  return {
+                    label: isHe ? `לפני ${item.ageDays ?? 0} ימ'` : `${item.ageDays ?? 0}d ago`,
+                    cls:
+                      (item.ageDays ?? 0) >= 7
+                        ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  };
+                })();
+
+                const canMarkDone =
+                  item.source === 'roster'
+                    ? Boolean(perms.canEditPlayers && onTogglePlayerTalkActionDone && item.player)
+                    : Boolean(perms.canAccessScouting && onToggleProspectTalkActionDone && item.prospect);
+
+                const handleOpenProfile = () => {
+                  if (item.source === 'roster' && item.player) {
+                    onSelectPlayer(item.player, item.rosterType);
+                  } else if (item.source === 'prospect' && item.prospect) {
+                    onSelectProspect(item.prospect);
+                  }
+                };
+
+                const handleOpenLog = () => {
+                  if (item.source === 'roster' && item.player) {
+                    if (onOpenTalkLog) {
+                      onOpenTalkLog(item.player, item.rosterType);
+                    } else {
+                      onSelectPlayer(item.player, item.rosterType);
+                    }
+                  } else if (item.source === 'prospect' && item.prospect) {
+                    if (onOpenProspectConversationLog) {
+                      onOpenProspectConversationLog(item.prospect);
+                    } else {
+                      onSelectProspect(item.prospect);
+                    }
+                  }
+                };
+
+                const handleMarkDone = () => {
+                  if (item.source === 'roster' && item.player && onTogglePlayerTalkActionDone) {
+                    onTogglePlayerTalkActionDone(item.player.id, item.rosterType, item.log.id, true);
+                  } else if (item.source === 'prospect' && item.prospect && onToggleProspectTalkActionDone) {
+                    onToggleProspectTalkActionDone(item.prospect.id, item.log.id, true);
+                  }
+                };
+
+                return (
+                  <div
+                    key={item.key}
+                    className={`px-4 sm:px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 transition-colors ${
+                      item.dueDiffDays !== null && item.dueDiffDays < 0
+                        ? 'bg-rose-50/25 dark:bg-rose-950/10 hover:bg-rose-50/45 dark:hover:bg-rose-950/20'
+                        : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={handleOpenProfile}
+                          className="text-sm font-bold text-slate-900 dark:text-white hover:text-gold-600 dark:hover:text-gold-400 truncate max-w-[220px]"
+                        >
+                          {item.name}
+                        </button>
+
+                        {item.source === 'roster' && item.player ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0 ${getPlayerStatusToneClass(
+                              item.player.status
+                            )}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${getPlayerStatusDotClass(item.player.status)}`} />
+                            <span>{statusLabel}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold shrink-0">
+                            {isHe ? 'גיוס' : 'Prospect'} · {statusLabel}
+                          </span>
+                        )}
+
+                        <span
+                          className={`text-[10px] font-semibold ${
+                            item.rosterType === 'female'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-blue-600 dark:text-blue-400'
+                          }`}
+                        >
+                          {divisionLabel(item.rosterType)}
+                        </span>
+
+                        <span className="text-xs text-slate-400 hidden sm:inline">·</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {item.club}
+                        </span>
+                      </div>
+
+                      <div className="flex items-start gap-2 text-xs text-slate-800 dark:text-slate-200">
+                        <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 rtl:rotate-180" />
+                        <span className="font-medium leading-snug break-words">
+                          {item.log.nextAction}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="inline-flex items-center gap-1">
+                          {renderChannelIcon(item.log.channel, 'w-3 h-3')}
+                          <span>{getTalkChannelLabel(item.log.channel, isHe)}</span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">
+                          {formatDatePretty(item.log.date)}
+                        </span>
+                        {item.assignedAgent && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{item.assignedAgent}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 self-start lg:self-center">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold font-mono tabular-nums whitespace-nowrap ${urgencyBadge.cls}`}
+                      >
+                        <CalendarClock className="w-3 h-3 shrink-0" />
+                        <span>{urgencyBadge.label}</span>
+                      </span>
+
+                      {canMarkDone && (
+                        <button
+                          type="button"
+                          onClick={handleMarkDone}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 text-[11px] font-bold transition-colors whitespace-nowrap"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{isHe ? 'בוצע' : 'Mark Done'}</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={handleOpenLog}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-gold-400 hover:text-gold-700 dark:hover:text-gold-300 text-[11px] font-semibold transition-colors whitespace-nowrap"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>{isHe ? 'יומן שיחות' : 'Talk Log'}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {visibleFollowUps.length > 6 && (
+              <div className="px-4 sm:px-5 py-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowAllFollowUps(prev => !prev)}
+                  className="text-xs font-semibold text-gold-700 dark:text-gold-400 hover:underline"
+                >
+                  {showAllFollowUps
+                    ? isHe
+                      ? 'הצג פחות'
+                      : 'Show less'
+                    : isHe
+                    ? `הצג הכל (${visibleFollowUps.length})`
+                    : `Show all (${visibleFollowUps.length})`}
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="px-5 py-5 text-center text-xs text-slate-500 dark:text-slate-400 flex items-center justify-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              {isHe
+                ? 'אין פעולות המשך פתוחות מיומני השיחות.'
+                : 'All caught up — no pending follow-ups from talk logs.'}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* ROW 2: 50/50 Match Center (L) & Combined Unified Alerts Feed (R) */}

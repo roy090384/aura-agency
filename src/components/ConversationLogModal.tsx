@@ -1,48 +1,56 @@
 import React, { useState } from 'react';
 import { TalkProspect, ConversationLog } from '../types/player';
-import { X, MessageSquare, Plus, Calendar, Phone, Video, Users, CheckCircle2 } from 'lucide-react';
+import { X, MessageSquare, Plus, Phone, Video, Users, Check, RotateCcw, CalendarClock } from 'lucide-react';
 
 interface ConversationLogModalProps {
   isOpen: boolean;
   onClose: () => void;
   prospect: TalkProspect | null;
   onAddLog: (prospectId: string, log: ConversationLog) => void;
+  onToggleActionDone?: (prospectId: string, logId: string, done: boolean) => void;
 }
 
 export const ConversationLogModal: React.FC<ConversationLogModalProps> = ({
   isOpen,
   onClose,
   prospect,
-  onAddLog
+  onAddLog,
+  onToggleActionDone
 }) => {
   const [channel, setChannel] = useState<'Phone' | 'In-Person' | 'Video Call' | 'WhatsApp' | 'Club Meeting'>('In-Person');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [summary, setSummary] = useState('');
   const [nextAction, setNextAction] = useState('');
+  const [nextActionDueDate, setNextActionDueDate] = useState('');
   const [loggedBy, setLoggedBy] = useState('Senior Agent');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   if (!isOpen || !prospect) return null;
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!summary.trim()) {
-      alert('Please enter a conversation summary.');
+      setFormError('Please enter a conversation summary.');
       return;
     }
 
+    const trimmedAction = nextAction.trim();
     const newLog: ConversationLog = {
       id: `c-${Date.now()}`,
       date,
       channel,
       summary: summary.trim(),
-      nextAction: nextAction.trim(),
+      nextAction: trimmedAction,
+      ...(trimmedAction && nextActionDueDate ? { nextActionDueDate } : {}),
       loggedBy: loggedBy.trim() || 'Agent'
     };
 
     onAddLog(prospect.id, newLog);
     setSummary('');
     setNextAction('');
+    setNextActionDueDate('');
+    setFormError(null);
     setShowAddForm(false);
   };
 
@@ -163,6 +171,12 @@ export const ConversationLogModal: React.FC<ConversationLogModalProps> = ({
                 </div>
               </div>
 
+              {formError && (
+                <div className="px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-medium">
+                  {formError}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Discussion Summary *
@@ -172,22 +186,39 @@ export const ConversationLogModal: React.FC<ConversationLogModalProps> = ({
                   rows={2}
                   placeholder="Key points covered with the player, parents, or club representative..."
                   value={summary}
-                  onChange={e => setSummary(e.target.value)}
+                  onChange={e => {
+                    setSummary(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
                   className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Agreed Next Action & Follow-Up
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Deliver contract draft before Friday; arrange scout at next match"
-                  value={nextAction}
-                  onChange={e => setNextAction(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Agreed Next Action & Follow-Up
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Deliver contract draft before Friday; arrange scout at next match"
+                    value={nextAction}
+                    onChange={e => setNextAction(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Due Date (Optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={nextActionDueDate}
+                    onChange={e => setNextActionDueDate(e.target.value)}
+                    disabled={!nextAction.trim()}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white disabled:opacity-50"
+                  />
+                </div>
               </div>
 
               <div className="flex justify-end pt-2">
@@ -224,8 +255,47 @@ export const ConversationLogModal: React.FC<ConversationLogModalProps> = ({
                   </p>
 
                   {item.nextAction && (
-                    <div className="p-2 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 text-[11px] text-amber-800 dark:text-amber-300 font-medium">
-                      <strong>Next Action: </strong>{item.nextAction}
+                    <div
+                      className={`flex items-start justify-between gap-2 p-2 rounded-lg border text-[11px] font-medium ${
+                        item.nextActionDone
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className={item.nextActionDone ? 'line-through opacity-75' : ''}>
+                          <strong>Next Action: </strong>{item.nextAction}
+                        </div>
+                        {item.nextActionDueDate && (
+                          <div className="flex items-center gap-1 text-[10px] font-mono tabular-nums opacity-85">
+                            <CalendarClock className="w-3 h-3 shrink-0" />
+                            <span>Due: {item.nextActionDueDate}</span>
+                          </div>
+                        )}
+                      </div>
+                      {onToggleActionDone && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleActionDone(prospect.id, item.id, !item.nextActionDone)}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold shrink-0 transition-colors ${
+                            item.nextActionDone
+                              ? 'bg-white/80 dark:bg-slate-900/60 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-white'
+                              : 'bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300'
+                          }`}
+                        >
+                          {item.nextActionDone ? (
+                            <>
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Reopen</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check className="w-3 h-3" />
+                              <span>Done</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

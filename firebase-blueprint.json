@@ -37,7 +37,7 @@
         "parentName": { "type": "string", "maxLength": 128 },
         "assignedAgent": { "type": "string", "maxLength": 128 },
         "notes": { "type": "string", "maxLength": 4096 },
-        "talkLogs": { "type": "array", "description": "Chronological player talk/interaction log entries (max 50 entries; summary <= 1000 chars, nextAction <= 400 chars)." },
+        "talkLogs": { "type": "array", "description": "Chronological player talk/interaction log entries (max 50 entries; summary <= 1000 chars, nextAction <= 400 chars, optional nextActionDueDate and nextActionDone)." },
         "videoHighlightsUrl": { "type": "string", "maxLength": 2048 },
         "goals": { "type": "number" },
         "assists": { "type": "number" },
