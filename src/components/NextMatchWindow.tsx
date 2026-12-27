@@ -812,9 +812,9 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
           </div>
         )}
 
-        {/* Framed Match Strips Body */}
+        {/* Graphic Scoreboard Match Grid */}
         {visibleNodes.length > 0 ? (
-          <div className="p-3 sm:px-4 sm:py-3 space-y-2.5 flex-1">
+          <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
             {visibleNodes.map(node => {
               const {
                 kind,
@@ -837,31 +837,83 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
                   ? `${allPlayerNames.join(', ')} (${playerClubName})`
                   : `${playerName} (${playerClubName})`;
 
-              const frameTone = countdown.isLive
+              const cardTone = countdown.isLive
                 ? 'bg-rose-50/75 dark:bg-rose-950/30 border-rose-300 dark:border-rose-700/70'
-                : countdown.isSoon
-                ? 'bg-slate-50/85 dark:bg-slate-800/55 border-slate-200/90 dark:border-slate-700/80 hover:border-gold-400/70 dark:hover:border-gold-500/50 hover:bg-white dark:hover:bg-slate-800/85'
-                : 'bg-slate-50/60 dark:bg-slate-800/35 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-white dark:hover:bg-slate-800/65';
+                : 'bg-slate-50/60 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 hover:border-gold-400/70 dark:hover:border-gold-500/50 hover:bg-white dark:hover:bg-slate-800/75';
 
               return (
                 <div
                   key={node.nodeId}
-                  className={`rounded-xl border px-3.5 py-2.5 transition-all flex items-center justify-between gap-3 group/row ${frameTone}`}
+                  className={`relative rounded-xl border p-3.5 flex flex-col justify-between gap-3 transition-all group/row ${cardTone}`}
                 >
-                  {/* Left: Player Avatar + UPPERCASE Player Name + Unboxed Division/Home-Away Metadata */}
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                  {/* Top Row: Countdown + Tier + Hover Actions */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums font-extrabold ${
+                        countdown.isLive
+                          ? 'bg-rose-600 text-white'
+                          : countdown.isSoon
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-200/80 dark:bg-slate-700 text-slate-800 dark:text-slate-100'
+                      }`}
+                    >
+                      {countdown.isLive && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                      )}
+                      <span>{countdown.label}</span>
+                    </span>
+
+                    <div className="flex items-center gap-1">
+                      <span
+                        className={`text-[10px] font-bold ${
+                          isFemale
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : youthTier
+                            ? getTierTextColor(youthTier)
+                            : 'text-blue-600 dark:text-blue-400'
+                        }`}
+                      >
+                        {isFemale ? (isHe ? 'נשים' : 'Women') : youthTier || (isHe ? 'נוער' : 'Youth')}
+                      </span>
+                      {isCup && <Trophy className="w-3 h-3 text-amber-500" />}
+                      {fixture.sourceUrl && (
+                        <a
+                          href={fixture.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={fixture.competition || fixture.sourceName || 'View fixture'}
+                          className="p-1 rounded text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                      {isFemale && watchKey && (
+                        <button
+                          type="button"
+                          title={isHe ? 'הסר שחקנית' : `Remove ${playerName}`}
+                          onClick={() => handleToggleFemalePlayer(watchKey)}
+                          className="opacity-0 group-hover/row:opacity-100 p-0.5 rounded text-slate-400 hover:text-rose-500 transition-opacity"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Center Visual Face-Off: Player Portrait <-> Opponent Crest */}
+                  <div className="flex items-center justify-between gap-2 px-1" dir="ltr">
                     <button
                       type="button"
                       onClick={() => player && onSelectPlayer(player, rosterType)}
                       title={playerTitle}
-                      className="shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-gold-500 rounded-full"
+                      className="relative shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500"
                     >
                       {playerPhotoUrl ? (
                         <img
                           src={playerPhotoUrl}
                           alt={playerName}
                           referrerPolicy="no-referrer"
-                          className={`w-9 h-9 rounded-full object-cover ring-2 ${
+                          className={`w-11 h-11 rounded-full object-cover object-top ring-2 ${
                             isFemale
                               ? 'ring-rose-400/80 dark:ring-rose-500/70'
                               : 'ring-blue-400/80 dark:ring-blue-500/70'
@@ -869,7 +921,7 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
                         />
                       ) : (
                         <div
-                          className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-extrabold text-white ring-2 ${
+                          className={`w-11 h-11 rounded-full flex items-center justify-center text-xs font-extrabold text-white ring-2 ${
                             isFemale
                               ? 'bg-rose-600 ring-rose-300/60 dark:ring-rose-500/40'
                               : 'bg-blue-600 ring-blue-300/60 dark:ring-blue-500/40'
@@ -878,152 +930,71 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
                           {getInitials(playerName)}
                         </div>
                       )}
+                      {extraPlayersCount > 0 && (
+                        <span className="absolute -bottom-1 -right-1 px-1 py-0.2 rounded-full bg-emerald-600 text-white text-[9px] font-mono tabular-nums font-bold border border-white dark:border-slate-900">
+                          +{extraPlayersCount}
+                        </span>
+                      )}
                     </button>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => player && onSelectPlayer(player, rosterType)}
-                          title={playerTitle}
-                          className="text-[13px] font-extrabold uppercase tracking-wide text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 truncate text-left rtl:text-right transition-colors"
-                        >
-                          {playerName}
-                        </button>
-                        {extraPlayersCount > 0 && (
-                          <span
-                            title={allPlayerNames?.join(', ')}
-                            className="text-[11px] font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400 shrink-0"
-                          >
-                            +{extraPlayersCount}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
-                        {isFemale ? (
-                          <span className="font-semibold text-rose-600 dark:text-rose-400 shrink-0">
-                            {isHe ? 'נשים' : 'Women'}
-                          </span>
+                    <div className="flex flex-col items-center gap-0.5 text-slate-400 shrink-0">
+                      {fixture.isHome !== undefined ? (
+                        fixture.isHome ? (
+                          <Home className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
-                          <>
-                            <span
-                              className={`font-bold shrink-0 ${
-                                youthTier ? getTierTextColor(youthTier) : 'text-blue-600 dark:text-blue-400'
-                              }`}
-                            >
-                              {youthTier || (isHe ? 'נוער' : 'Youth')}
-                            </span>
-                            {isCup && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400 shrink-0">
-                                  <Trophy className="w-3 h-3" />
-                                  {isHe ? 'גביע' : 'Cup'}
-                                </span>
-                              </>
-                            )}
-                          </>
-                        )}
-                        {fixture.isHome !== undefined && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="inline-flex items-center gap-1 shrink-0 font-medium text-slate-500 dark:text-slate-400">
-                              {fixture.isHome ? (
-                                <Home className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                              ) : (
-                                <Plane className="w-3 h-3 text-sky-600 dark:text-sky-400" />
-                              )}
-                              <span>{fixture.isHome ? (isHe ? 'בית' : 'Home') : isHe ? 'חוץ' : 'Away'}</span>
-                            </span>
-                          </>
-                        )}
-                      </div>
+                          <Plane className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                        )
+                      ) : null}
+                      <span className="text-[10px] font-black tracking-widest">VS</span>
                     </div>
+
+                    <OpponentCrest logoUrl={fixture.opponentLogoUrl} opponentName={fixture.opponent} />
                   </div>
 
-                  {/* Center-Right: Prominent Opponent Crest (36px) + Opponent Club */}
-                  <div className="flex items-center gap-2.5 min-w-0 max-w-[38%] sm:max-w-[40%]">
-                    <OpponentCrest logoUrl={fixture.opponentLogoUrl} opponentName={fixture.opponent} />
+                  {/* Minimal Footer: Player First/Short Name · Opponent · Kickoff */}
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 leading-none">
-                        {fixture.isHome === false ? (isHe ? 'נגד (חוץ)' : 'Away @') : isHe ? 'נגד' : 'vs'}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => player && onSelectPlayer(player, rosterType)}
+                        title={playerTitle}
+                        className="text-xs font-extrabold text-slate-900 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 truncate block text-left rtl:text-right max-w-full"
+                      >
+                        {playerName}
+                      </button>
                       <div
                         title={fixture.opponent}
-                        className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate mt-0.5"
+                        className="text-[10px] text-slate-500 dark:text-slate-400 truncate"
                       >
                         <bdi>{fixture.opponent}</bdi>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Far Right: Kickoff Timestamp + Countdown + Source Action */}
-                  <div className="flex items-center gap-2 shrink-0">
-                    <div className="text-right rtl:text-left">
-                      <div
-                        className={`text-xs font-mono tabular-nums font-bold inline-flex items-center gap-1 ${
-                          countdown.isLive
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : countdown.isSoon
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {countdown.isLive && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-                        )}
-                        <span>{countdown.label}</span>
-                      </div>
-                      <div className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
-                        {formatCompactDayTime(fixture.kickoffIso, language)}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-0.5">
-                      {fixture.sourceUrl && (
-                        <a
-                          href={fixture.sourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={fixture.competition || fixture.sourceName || 'View fixture'}
-                          className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 transition-colors"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
-                      {isFemale && watchKey && (
-                        <button
-                          type="button"
-                          title={isHe ? 'הסר שחקנית' : `Remove ${playerName}`}
-                          onClick={() => handleToggleFemalePlayer(watchKey)}
-                          className="opacity-0 group-hover/row:opacity-100 p-1 rounded-md text-slate-400 hover:text-rose-500 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 transition-opacity"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
+                    <span className="text-[10px] font-mono tabular-nums font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
+                      {formatCompactDayTime(fixture.kickoffIso, language)}
+                    </span>
                   </div>
                 </div>
               );
             })}
           </div>
         ) : isLoading ? (
-          <div className="p-3 sm:px-4 sm:py-3 space-y-2.5 flex-1">
+          <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
             {[1, 2, 3, 4].map(n => (
               <div
                 key={n}
-                className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/35 px-3.5 py-2.5 flex items-center justify-between gap-3 animate-pulse"
+                className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/35 p-3.5 space-y-3 animate-pulse"
               >
-                <div className="flex items-center gap-3 flex-1 min-w-0">
-                  <div className="w-9 h-9 rounded-full bg-slate-200/70 dark:bg-slate-700/60 shrink-0" />
-                  <div className="space-y-1.5 flex-1">
-                    <div className="h-3.5 w-32 rounded bg-slate-200/70 dark:bg-slate-700/60" />
-                    <div className="h-3 w-24 rounded bg-slate-200/50 dark:bg-slate-700/40" />
-                  </div>
+                <div className="flex justify-between">
+                  <div className="h-4 w-12 rounded-full bg-slate-200/70 dark:bg-slate-700/60" />
+                  <div className="h-3 w-10 rounded bg-slate-200/60 dark:bg-slate-700/50" />
                 </div>
-                <div className="w-9 h-9 rounded-lg bg-slate-200/70 dark:bg-slate-700/60 shrink-0" />
-                <div className="h-5 w-14 rounded bg-slate-200/70 dark:bg-slate-700/60 shrink-0" />
+                <div className="flex items-center justify-between px-1">
+                  <div className="w-11 h-11 rounded-full bg-slate-200/70 dark:bg-slate-700/60" />
+                  <div className="h-3 w-5 rounded bg-slate-200/50 dark:bg-slate-700/40" />
+                  <div className="w-9 h-9 rounded-lg bg-slate-200/70 dark:bg-slate-700/60" />
+                </div>
+                <div className="h-3 w-24 rounded bg-slate-200/60 dark:bg-slate-700/50" />
               </div>
             ))}
           </div>
