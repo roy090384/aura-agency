@@ -12,6 +12,7 @@ import {
   Language,
   Currency,
   TrackedPlayer,
+  PlayerSeasonStats,
   TrackerCategory,
   NavigationTab,
   TrainingAgreementData,
@@ -21,6 +22,12 @@ import {
   isPlayerActiveInAgency,
   MAX_PLAYER_TALK_LOGS
 } from './types/player';
+import {
+  getCurrentFootballSeason,
+  upsertSeasonStats,
+  buildSeasonStatsFromTracker,
+  applyTrackerStatsToPlayer
+} from './utils/seasonStats';
 import { INITIAL_PLAYERS, INITIAL_PROSPECTS } from './data/mockPlayers';
 import { INITIAL_TRACKED_PLAYERS } from './data/mockTrackedPlayers';
 import { DEFAULT_AGENTS } from './data/defaultAgents';
@@ -29,6 +36,7 @@ import { getUpcomingBirthdays } from './utils/birthdayAlerts';
 import { getDefaultNextTransferWindowDate } from './utils/trainingCompensation';
 import {
   findMatchingTrackedPlayer,
+  findMatchingRosterPlayerForTracked,
   syncExistingTrackedPlayersWithRosters
 } from './utils/trainingAgreementSync';
 import {
@@ -1400,6 +1408,58 @@ export default function App() {
       }
     }
 
+    // Also pull current-season stats from matched Tracker entries back onto roster players (only when changed)
+    if (!currentUser || permissions.canEditPlayers) {
+      const currentSeason = getCurrentFootballSeason();
+      const updatedFemaleMap = new Map<string, Player>();
+      const updatedMaleMap = new Map<string, Player>();
+
+      nextTrackedPlayers.forEach(tp => {
+        const match = findMatchingRosterPlayerForTracked(tp, players, malePlayers);
+        if (!match) return;
+        const rp = match.player;
+        const existingSeason = (rp.seasonStats || []).find(s => s.season === currentSeason);
+        const alreadySynced =
+          existingSeason &&
+          existingSeason.syncedFromTracker &&
+          existingSeason.goals === (tp.goals || 0) &&
+          existingSeason.assists === (tp.assists || 0) &&
+          (existingSeason.appearances || 0) === (tp.matchesPlayed || 0) &&
+          (existingSeason.minutesPlayed || 0) === (tp.minutesPlayed || 0) &&
+          (tp.goalInvolvementTarget === undefined ||
+            existingSeason.goalInvolvementTarget === tp.goalInvolvementTarget);
+
+        if (alreadySynced) return;
+        const updatedRoster = applyTrackerStatsToPlayer(rp, tp, currentSeason);
+        if (match.rosterType === 'male') {
+          updatedMaleMap.set(updatedRoster.id, updatedRoster);
+        } else {
+          updatedFemaleMap.set(updatedRoster.id, updatedRoster);
+        }
+      });
+
+      if (updatedFemaleMap.size > 0) {
+        setPlayers(prev => prev.map(p => updatedFemaleMap.get(p.id) || p));
+        if (currentUser && workspaceUid) {
+          updatedFemaleMap.forEach(p => {
+            savePlayerToFirestore(workspaceUid, p).catch(handleBackgroundQuotaError);
+          });
+        }
+      }
+      if (updatedMaleMap.size > 0) {
+        setMalePlayers(prev => prev.map(p => updatedMaleMap.get(p.id) || p));
+        if (currentUser && workspaceUid) {
+          updatedMaleMap.forEach(p => {
+            saveMalePlayerToFirestore(workspaceUid, p).catch(handleBackgroundQuotaError);
+          });
+        }
+      }
+      if (detailPlayer) {
+        const nextDetail = updatedFemaleMap.get(detailPlayer.id) || updatedMaleMap.get(detailPlayer.id);
+        if (nextDetail) setDetailPlayer(nextDetail);
+      }
+    }
+
     showToast(
       language === 'he'
         ? `סונכרנו ${linkedCount} שחקנים קיימים מול סגלי בנים ובנות (${updatedTrackedPlayers.length} עודכנו, ${unmatchedCount} ללא תואם, ללא הוספת שחקנים חדשים).`
@@ -1539,6 +1599,180 @@ export default function App() {
         ? `הערות ואסטרטגיה נשמרו עבור ${updatedPlayer.name}.`
         : `Notes & strategy saved for ${updatedPlayer.name}.`
     );
+  };
+
+  // Helper: sync a roster player's current-season stats from a linked TrackedPlayer
+  const mirrorTrackerStatsToRosterPlayer = (tracked: TrackedPlayer) => {
+    if (currentUser && !permissions.canEditPlayers) return;
+    const match = findMatchingRosterPlayerForTracked(tracked, players, malePlayers);
+    if (!match) return;
+    const currentSeason = getCurrentFootballSeason();
+    const updatedRosterPlayer = applyTrackerStatsToPlayer(match.player, tracked, currentSeason);
+
+    if (match.rosterType === 'male') {
+      setMalePlayers(prev => prev.map(p => (p.id === updatedRosterPlayer.id ? updatedRosterPlayer : p)));
+      if (currentUser && workspaceUid) {
+        saveMalePlayerToFirestore(workspaceUid, updatedRosterPlayer).catch(handleBackgroundQuotaError);
+      }
+    } else {
+      setPlayers(prev => prev.map(p => (p.id === updatedRosterPlayer.id ? updatedRosterPlayer : p)));
+      if (currentUser && workspaceUid) {
+        savePlayerToFirestore(workspaceUid, updatedRosterPlayer).catch(handleBackgroundQuotaError);
+      }
+    }
+
+    if (detailPlayer?.id === updatedRosterPlayer.id) {
+      setDetailPlayer(updatedRosterPlayer);
+    }
+  };
+
+  const handleSavePlayerSeasonStats = (
+    playerId: string,
+    rosterType: 'female' | 'male',
+    entry: PlayerSeasonStats,
+    options?: { syncToTracker?: boolean }
+  ) => {
+    if (currentUser && !permissions.canEditPlayers) {
+      showToast(language === 'he' ? 'אין לך הרשאה לעדכן סטטיסטיקות.' : 'You do not have permission to edit stats.');
+      return;
+    }
+    const sourceList = rosterType === 'male' ? malePlayers : players;
+    const existing = sourceList.find(p => p.id === playerId);
+    if (!existing) return;
+
+    const currentSeason = getCurrentFootballSeason();
+    const nextSeasonStats = upsertSeasonStats(existing.seasonStats, entry);
+    const isCurrentSeason = entry.season === currentSeason;
+
+    const updatedPlayer: Player = {
+      ...existing,
+      seasonStats: nextSeasonStats,
+      ...(isCurrentSeason
+        ? {
+            goals: entry.goals,
+            assists: entry.assists,
+            ...(entry.goalInvolvementTarget !== undefined
+              ? { goalInvolvementTarget: entry.goalInvolvementTarget }
+              : {})
+          }
+        : {})
+    };
+
+    if (rosterType === 'male') {
+      setMalePlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        saveMalePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    } else {
+      setPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        savePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    }
+
+    if (detailPlayer?.id === playerId) {
+      setDetailPlayer(updatedPlayer);
+    }
+
+    let syncedToTracker = false;
+    if (
+      options?.syncToTracker &&
+      isCurrentSeason &&
+      (!currentUser || permissions.canEditTracker)
+    ) {
+      const matchedTracked = findMatchingTrackedPlayer(updatedPlayer, rosterType, trackedPlayers);
+      if (matchedTracked) {
+        const nextTracked: TrackedPlayer = {
+          ...matchedTracked,
+          linkedPlayerId: updatedPlayer.id,
+          linkedRosterType: rosterType,
+          goals: entry.goals,
+          assists: entry.assists,
+          ...(entry.appearances !== undefined && entry.appearances > 0
+            ? {
+                matchesPlayed: entry.appearances,
+                matchesEligible: Math.max(matchedTracked.matchesEligible || 0, entry.appearances)
+              }
+            : {}),
+          ...(entry.minutesPlayed !== undefined && entry.minutesPlayed > 0
+            ? { minutesPlayed: entry.minutesPlayed }
+            : {}),
+          ...(entry.goalInvolvementTarget !== undefined
+            ? { goalInvolvementTarget: entry.goalInvolvementTarget }
+            : {})
+        };
+        setTrackedPlayers(prev => prev.map(tp => (tp.id === matchedTracked.id ? nextTracked : tp)));
+        if (currentUser && workspaceUid) {
+          saveTrackedPlayerToFirestore(workspaceUid, nextTracked).catch(handleBackgroundQuotaError);
+        }
+        syncedToTracker = true;
+      }
+    }
+
+    showToast(
+      syncedToTracker
+        ? language === 'he'
+          ? `סטטיסטיקות עונת ${entry.season} נשמרו וסונכרנו ל-Player Tracker עבור ${updatedPlayer.name}.`
+          : `${entry.season} stats saved & synced to Player Tracker for ${updatedPlayer.name}.`
+        : language === 'he'
+        ? `סטטיסטיקות עונת ${entry.season} נשמרו עבור ${updatedPlayer.name}.`
+        : `${entry.season} stats saved for ${updatedPlayer.name}.`
+    );
+  };
+
+  const handleDeletePlayerSeasonStats = (
+    playerId: string,
+    rosterType: 'female' | 'male',
+    season: string
+  ) => {
+    if (currentUser && !permissions.canEditPlayers) return;
+    const sourceList = rosterType === 'male' ? malePlayers : players;
+    const existing = sourceList.find(p => p.id === playerId);
+    if (!existing) return;
+
+    const updatedPlayer: Player = {
+      ...existing,
+      seasonStats: (existing.seasonStats || []).filter(s => s.season !== season)
+    };
+
+    if (rosterType === 'male') {
+      setMalePlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        saveMalePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    } else {
+      setPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+      if (currentUser && workspaceUid) {
+        savePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+      }
+    }
+
+    if (detailPlayer?.id === playerId) {
+      setDetailPlayer(updatedPlayer);
+    }
+
+    showToast(
+      language === 'he'
+        ? `עונת ${season} הוסרה עבור ${updatedPlayer.name}.`
+        : `Season ${season} removed for ${updatedPlayer.name}.`
+    );
+  };
+
+  const handleSyncPlayerStatsFromTracker = (
+    playerId: string,
+    rosterType: 'female' | 'male',
+    trackedId: string,
+    season: string
+  ) => {
+    if (currentUser && !permissions.canEditPlayers) return;
+    const sourceList = rosterType === 'male' ? malePlayers : players;
+    const existing = sourceList.find(p => p.id === playerId);
+    const tracked = trackedPlayers.find(tp => tp.id === trackedId);
+    if (!existing || !tracked) return;
+
+    const existingEntry = (existing.seasonStats || []).find(s => s.season === season);
+    const syncedEntry = buildSeasonStatsFromTracker(tracked, existing, season, existingEntry);
+    handleSavePlayerSeasonStats(playerId, rosterType, syncedEntry, { syncToTracker: false });
   };
 
   const handleOpenPlayerTalkLog = (player: Player, rosterType: 'female' | 'male') => {
@@ -1909,6 +2143,7 @@ export default function App() {
     if (currentUser && workspaceUid) {
       saveTrackedPlayerToFirestore(workspaceUid, player).catch(handleBackgroundQuotaError);
     }
+    mirrorTrackerStatsToRosterPlayer(player);
     showToast(language === 'he' 
       ? `השחקן/ית "${player.name}" נשמר/ה בהצלחה במעקב.` 
       : `Player "${player.name}" saved to Player Tracker.`);
@@ -1916,79 +2151,67 @@ export default function App() {
 
   const handleQuickAddGoal = (playerId: string) => {
     if (currentUser && !permissions.canEditTracker) return;
-    let updatedPlayer: TrackedPlayer | undefined;
-    setTrackedPlayers(prev => prev.map(p => {
-      if (p.id === playerId) {
-        const nextGoals = p.goals + 1;
-        showToast(language === 'he' 
-          ? `⚽ שער נרשם עבור ${p.name}! (סה״כ: ${nextGoals})` 
-          : `⚽ +1 Goal recorded for ${p.name}! (Total: ${nextGoals}G)`);
-        updatedPlayer = { ...p, goals: nextGoals };
-        return updatedPlayer;
-      }
-      return p;
-    }));
-    if (currentUser && workspaceUid && updatedPlayer) {
+    const existing = trackedPlayers.find(p => p.id === playerId);
+    if (!existing) return;
+    const nextGoals = existing.goals + 1;
+    const updatedPlayer: TrackedPlayer = { ...existing, goals: nextGoals };
+    setTrackedPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+    if (currentUser && workspaceUid) {
       saveTrackedPlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
     }
+    mirrorTrackerStatsToRosterPlayer(updatedPlayer);
+    showToast(language === 'he' 
+      ? `⚽ שער נרשם עבור ${existing.name}! (סה״כ: ${nextGoals})` 
+      : `⚽ +1 Goal recorded for ${existing.name}! (Total: ${nextGoals}G)`);
   };
 
   const handleQuickAddAssist = (playerId: string) => {
     if (currentUser && !permissions.canEditTracker) return;
-    let updatedPlayer: TrackedPlayer | undefined;
-    setTrackedPlayers(prev => prev.map(p => {
-      if (p.id === playerId) {
-        const nextAssists = p.assists + 1;
-        showToast(language === 'he' 
-          ? `🎯 בישול נרשם עבור ${p.name}! (סה״כ: ${nextAssists})` 
-          : `🎯 +1 Assist recorded for ${p.name}! (Total: ${nextAssists}A)`);
-        updatedPlayer = { ...p, assists: nextAssists };
-        return updatedPlayer;
-      }
-      return p;
-    }));
-    if (currentUser && workspaceUid && updatedPlayer) {
+    const existing = trackedPlayers.find(p => p.id === playerId);
+    if (!existing) return;
+    const nextAssists = existing.assists + 1;
+    const updatedPlayer: TrackedPlayer = { ...existing, assists: nextAssists };
+    setTrackedPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+    if (currentUser && workspaceUid) {
       saveTrackedPlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
     }
+    mirrorTrackerStatsToRosterPlayer(updatedPlayer);
+    showToast(language === 'he' 
+      ? `🎯 בישול נרשם עבור ${existing.name}! (סה״כ: ${nextAssists})` 
+      : `🎯 +1 Assist recorded for ${existing.name}! (Total: ${nextAssists}A)`);
   };
 
   const handleQuickAddMinutes = (playerId: string, minutes: number) => {
     if (currentUser && !permissions.canEditTracker) return;
-    let updatedPlayer: TrackedPlayer | undefined;
-    setTrackedPlayers(prev => prev.map(p => {
-      if (p.id === playerId) {
-        const nextMinutes = p.minutesPlayed + minutes;
-        showToast(language === 'he' 
-          ? `⏱️ נוספו ${minutes} דקות עבור ${p.name}! (סה״כ: ${nextMinutes} דק׳)` 
-          : `⏱️ +${minutes} minutes recorded for ${p.name}! (Total: ${nextMinutes}m)`);
-        updatedPlayer = { ...p, minutesPlayed: nextMinutes };
-        return updatedPlayer;
-      }
-      return p;
-    }));
-    if (currentUser && workspaceUid && updatedPlayer) {
+    const existing = trackedPlayers.find(p => p.id === playerId);
+    if (!existing) return;
+    const nextMinutes = existing.minutesPlayed + minutes;
+    const updatedPlayer: TrackedPlayer = { ...existing, minutesPlayed: nextMinutes };
+    setTrackedPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+    if (currentUser && workspaceUid) {
       saveTrackedPlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
     }
+    mirrorTrackerStatsToRosterPlayer(updatedPlayer);
+    showToast(language === 'he' 
+      ? `⏱️ נוספו ${minutes} דקות עבור ${existing.name}! (סה״כ: ${nextMinutes} דק׳)` 
+      : `⏱️ +${minutes} minutes recorded for ${existing.name}! (Total: ${nextMinutes}m)`);
   };
 
   const handleQuickAddMatch = (playerId: string) => {
     if (currentUser && !permissions.canEditTracker) return;
-    let updatedPlayer: TrackedPlayer | undefined;
-    setTrackedPlayers(prev => prev.map(p => {
-      if (p.id === playerId) {
-        const nextEligible = p.matchesEligible + 1;
-        const nextPlayed = p.matchesPlayed + 1;
-        showToast(language === 'he' 
-          ? `🏟️ הופעת משחק נרשמה עבור ${p.name}! (${nextPlayed}/${nextEligible})` 
-          : `🏟️ Match appearance recorded for ${p.name}! (${nextPlayed}/${nextEligible} games)`);
-        updatedPlayer = { ...p, matchesEligible: nextEligible, matchesPlayed: nextPlayed };
-        return updatedPlayer;
-      }
-      return p;
-    }));
-    if (currentUser && workspaceUid && updatedPlayer) {
+    const existing = trackedPlayers.find(p => p.id === playerId);
+    if (!existing) return;
+    const nextEligible = existing.matchesEligible + 1;
+    const nextPlayed = existing.matchesPlayed + 1;
+    const updatedPlayer: TrackedPlayer = { ...existing, matchesEligible: nextEligible, matchesPlayed: nextPlayed };
+    setTrackedPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+    if (currentUser && workspaceUid) {
       saveTrackedPlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
     }
+    mirrorTrackerStatsToRosterPlayer(updatedPlayer);
+    showToast(language === 'he' 
+      ? `🏟️ הופעת משחק נרשמה עבור ${existing.name}! (${nextPlayed}/${nextEligible})` 
+      : `🏟️ Match appearance recorded for ${existing.name}! (${nextPlayed}/${nextEligible} games)`);
   };
 
   const handleSaveManualMinutes = (
@@ -2004,44 +2227,38 @@ export default function App() {
     }
   ) => {
     if (currentUser && !permissions.canEditTracker) return;
-    let updatedPlayer: TrackedPlayer | undefined;
-    setTrackedPlayers(prev => prev.map(p => {
-      if (p.id === playerId) {
-        showToast(language === 'he' 
-          ? `⏱️ דקות המשחק והיעדים עודכנו בהצלחה עבור ${p.name}.` 
-          : `⏱️ Playing time & targets updated successfully for ${p.name}.`);
-        updatedPlayer = {
-          ...p,
-          minutesPlayed: updatedStats.minutesPlayed,
-          matchesPlayed: updatedStats.matchesPlayed,
-          matchesEligible: updatedStats.matchesEligible,
-          goals: updatedStats.goals,
-          assists: updatedStats.assists,
-          goalInvolvementTarget: updatedStats.goalInvolvementTarget !== undefined ? updatedStats.goalInvolvementTarget : p.goalInvolvementTarget,
-          notes: updatedStats.note || p.notes
-        };
-        return updatedPlayer;
-      }
-      return p;
-    }));
-    if (currentUser && workspaceUid && updatedPlayer) {
+    const existing = trackedPlayers.find(p => p.id === playerId);
+    if (!existing) return;
+    const updatedPlayer: TrackedPlayer = {
+      ...existing,
+      minutesPlayed: updatedStats.minutesPlayed,
+      matchesPlayed: updatedStats.matchesPlayed,
+      matchesEligible: updatedStats.matchesEligible,
+      goals: updatedStats.goals,
+      assists: updatedStats.assists,
+      goalInvolvementTarget: updatedStats.goalInvolvementTarget !== undefined ? updatedStats.goalInvolvementTarget : existing.goalInvolvementTarget,
+      notes: updatedStats.note || existing.notes
+    };
+    setTrackedPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+    if (currentUser && workspaceUid) {
       saveTrackedPlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
     }
+    mirrorTrackerStatsToRosterPlayer(updatedPlayer);
+    showToast(language === 'he' 
+      ? `⏱️ דקות המשחק והיעדים עודכנו בהצלחה עבור ${existing.name}.` 
+      : `⏱️ Playing time & targets updated successfully for ${existing.name}.`);
   };
 
   const handleUpdateTarget = (playerId: string, target: number) => {
     if (currentUser && !permissions.canEditTracker) return;
-    let updatedPlayer: TrackedPlayer | undefined;
-    setTrackedPlayers(prev => prev.map(p => {
-      if (p.id === playerId) {
-        updatedPlayer = { ...p, goalInvolvementTarget: Math.max(0, target) };
-        return updatedPlayer;
-      }
-      return p;
-    }));
-    if (currentUser && workspaceUid && updatedPlayer) {
+    const existing = trackedPlayers.find(p => p.id === playerId);
+    if (!existing) return;
+    const updatedPlayer: TrackedPlayer = { ...existing, goalInvolvementTarget: Math.max(0, target) };
+    setTrackedPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
+    if (currentUser && workspaceUid) {
       saveTrackedPlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
     }
+    mirrorTrackerStatsToRosterPlayer(updatedPlayer);
     showToast(language === 'he' ? 'יעד מעורבות בשערים עודכן בהצלחה.' : 'Goal involvement target updated successfully.');
   };
 
@@ -3110,6 +3327,7 @@ export default function App() {
         onClose={() => setDetailPlayer(null)}
         player={detailPlayer}
         canEditPlayers={permissions.canEditPlayers}
+        canEditTracker={permissions.canEditTracker}
         canDeletePlayers={permissions.canDeletePlayers}
         onEdit={player => {
           if (!permissions.canEditPlayers) return;
@@ -3158,6 +3376,9 @@ export default function App() {
         trackedPlayers={trackedPlayers}
         onSaveTrainingAgreement={permissions.canEditPlayers ? handleSaveTrainingAgreement : undefined}
         onSaveNotes={permissions.canEditPlayers ? handleSavePlayerNotes : undefined}
+        onSaveSeasonStats={permissions.canEditPlayers ? handleSavePlayerSeasonStats : undefined}
+        onDeleteSeasonStats={permissions.canEditPlayers ? handleDeletePlayerSeasonStats : undefined}
+        onSyncStatsFromTracker={permissions.canEditPlayers ? handleSyncPlayerStatsFromTracker : undefined}
         onOpenTalkLog={p => handleOpenPlayerTalkLog(p, detailPlayerRosterType)}
         onNavigateToTracker={() => {
           setDetailPlayer(null);

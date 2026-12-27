@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Player, AgentProfile, Language, Currency, TrackedPlayer, TrainingAgreementData, getPlayerParentClubName, getPlayerPlayingClubName, isPlayerActiveInAgency, getLatestTalkLog } from '../types/player';
+import { Player, PlayerSeasonStats, AgentProfile, Language, Currency, TrackedPlayer, TrainingAgreementData, getPlayerParentClubName, getPlayerPlayingClubName, isPlayerActiveInAgency, getLatestTalkLog } from '../types/player';
 import { getTalkChannelLabel, getPlayerStatusToneClass, getPlayerStatusDotClass, renderChannelIcon } from './PlayerTalkLogModal';
 import { DEFAULT_AGENTS, findAgentProfile } from '../data/defaultAgents';
 import { TrainingAgreementPanel } from './TrainingAgreementPanel';
+import { PlayerStatsPanel } from './PlayerStatsPanel';
+import { findMatchingTrackedPlayer } from '../utils/trainingAgreementSync';
+import { getActiveSeasonStatsSnapshot } from '../utils/seasonStats';
 import { 
   getContractDaysRemaining, 
   getContractUrgency, 
@@ -51,7 +54,9 @@ import {
   Archive,
   RotateCcw,
   MessageSquarePlus,
-  ArrowRight
+  ArrowRight,
+  BarChart3,
+  RefreshCw
 } from 'lucide-react';
 import { findCountry } from '../data/countries';
 import { getPlayerBirthdayInfo } from '../utils/birthdayAlerts';
@@ -83,8 +88,22 @@ interface PlayerDetailModalProps {
     linkedTrackedPlayerId?: string
   ) => void;
   onSaveNotes?: (playerId: string, rosterType: 'female' | 'male', notes: string) => void;
+  onSaveSeasonStats?: (
+    playerId: string,
+    rosterType: 'female' | 'male',
+    entry: PlayerSeasonStats,
+    options?: { syncToTracker?: boolean }
+  ) => void;
+  onDeleteSeasonStats?: (playerId: string, rosterType: 'female' | 'male', season: string) => void;
+  onSyncStatsFromTracker?: (
+    playerId: string,
+    rosterType: 'female' | 'male',
+    trackedId: string,
+    season: string
+  ) => void;
   onNavigateToTracker?: () => void;
   canEditPlayers?: boolean;
+  canEditTracker?: boolean;
   canDeletePlayers?: boolean;
 }
 
@@ -107,13 +126,17 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
   trackedPlayers = [],
   onSaveTrainingAgreement,
   onSaveNotes,
+  onSaveSeasonStats,
+  onDeleteSeasonStats,
+  onSyncStatsFromTracker,
   onNavigateToTracker,
   canEditPlayers = true,
+  canEditTracker = true,
   canDeletePlayers = true
 }) => {
   const t = TRANSLATIONS[language];
   const isHe = language === 'he';
-  const [activeTab, setActiveTab] = useState<'overview' | 'training-agreement' | 'contract' | 'notes'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'stats' | 'training-agreement' | 'contract' | 'notes'>('overview');
   const [notesDraft, setNotesDraft] = useState<string>(player?.notes || '');
   const [notesJustSaved, setNotesJustSaved] = useState<boolean>(false);
 
@@ -130,6 +153,16 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
   const clubTheme = useMemo(
     () => getClubVisualTheme(playingClubName || 'FC'),
     [playingClubName]
+  );
+
+  const matchedTrackerForStats = useMemo(
+    () => (player ? findMatchingTrackedPlayer(player, rosterType, trackedPlayers) : undefined),
+    [player, rosterType, trackedPlayers]
+  );
+
+  const statsSnapshot = useMemo(
+    () => (player ? getActiveSeasonStatsSnapshot(player, matchedTrackerForStats) : null),
+    [player, matchedTrackerForStats]
   );
 
   if (!isOpen || !player) return null;
@@ -399,6 +432,29 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('stats')}
+            className={`py-2.5 px-3 sm:px-3.5 border-b-2 font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+              activeTab === 'stats'
+                ? 'border-gold-500 text-gold-700 dark:text-gold-300 bg-white/70 dark:bg-slate-800/40'
+                : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5 opacity-80" />
+            <span>{isHe ? 'סטטיסטיקות' : 'Stats'}</span>
+            {statsSnapshot && (statsSnapshot.goals + statsSnapshot.assists > 0 || statsSnapshot.isLiveFromTracker) && (
+              <span
+                className={`text-[10px] font-bold font-mono-tabular px-1.5 py-0.2 rounded border ${
+                  statsSnapshot.isLiveFromTracker
+                    ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-gold-100 dark:bg-gold-950/70 text-gold-800 dark:text-gold-300 border-gold-200 dark:border-gold-800'
+                }`}
+              >
+                {statsSnapshot.goals + statsSnapshot.assists} G+A
+              </span>
+            )}
+          </button>
+
+          <button
             onClick={() => setActiveTab('training-agreement')}
             className={`py-2.5 px-3 sm:px-3.5 border-b-2 font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
               activeTab === 'training-agreement'
@@ -572,6 +628,61 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                   </strong>
                 </div>
               </div>
+
+              {/* Compact Season Statistics Strip */}
+              {statsSnapshot && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('stats')}
+                  className="w-full text-left rtl:text-right p-3 rounded-xl bg-white dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 hover:border-gold-400 dark:hover:border-gold-500/60 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <BarChart3 className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] font-bold text-slate-900 dark:text-white">
+                          {isHe ? `סטטיסטיקות ${statsSnapshot.season}` : `${statsSnapshot.season} Stats`}
+                        </span>
+                        {matchedTrackerForStats && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
+                            <RefreshCw className="w-2.5 h-2.5" />
+                            <span>Tracker</span>
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {statsSnapshot.hasData
+                          ? isHe
+                            ? 'לחץ/י לצפייה, עריכה או בחירת עונה'
+                            : 'Click to edit, switch season, or sync'
+                          : isHe
+                          ? 'לחץ/י להוספת שערים ובישולים לפי עונה'
+                          : 'Click to log seasonal goals & assists'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 sm:gap-4 shrink-0 font-mono-tabular">
+                    <div className="text-center">
+                      <span className="text-[9px] uppercase text-slate-400 block leading-none">{isHe ? 'שערים' : 'G'}</span>
+                      <strong className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400">{statsSnapshot.goals}</strong>
+                    </div>
+                    <div className="text-center">
+                      <span className="text-[9px] uppercase text-slate-400 block leading-none">{isHe ? 'בישולים' : 'A'}</span>
+                      <strong className="text-sm font-extrabold text-sky-700 dark:text-sky-400">{statsSnapshot.assists}</strong>
+                    </div>
+                    <div className="text-center px-2 py-0.5 rounded-lg bg-gold-50 dark:bg-gold-950/40 border border-gold-200/70 dark:border-gold-800/50">
+                      <span className="text-[9px] uppercase text-gold-700 dark:text-gold-400 block leading-none">G+A</span>
+                      <strong className="text-sm font-extrabold text-gold-800 dark:text-gold-300">
+                        {statsSnapshot.goals + statsSnapshot.assists}
+                      </strong>
+                    </div>
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 rtl:rotate-180" />
+                  </div>
+                </button>
+              )}
 
               {/* Parent vs Loan Ownership Strip (when on loan) */}
               {player.isOnLoan && (
@@ -868,6 +979,21 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {activeTab === 'stats' && (
+            <PlayerStatsPanel
+              player={player}
+              rosterType={rosterType}
+              trackedPlayers={trackedPlayers}
+              onSaveSeasonStats={onSaveSeasonStats}
+              onDeleteSeasonStats={onDeleteSeasonStats}
+              onSyncFromTracker={onSyncStatsFromTracker}
+              onNavigateToTracker={onNavigateToTracker}
+              canEditPlayers={canEditPlayers}
+              canEditTracker={canEditTracker}
+              language={language}
+            />
           )}
 
           {activeTab === 'training-agreement' && onSaveTrainingAgreement && (

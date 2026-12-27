@@ -297,12 +297,27 @@ export interface Player {
   goals?: number;
   assists?: number;
   goalInvolvementTarget?: number;
+  seasonStats?: PlayerSeasonStats[];
   trainingAgreement?: TrainingAgreementData;
   femaleRegData?: FemalePlayerRegulationData;
   maleRegData?: MalePlayerRegulationData;
   createdAt: string;
 }
 
+export interface PlayerSeasonStats {
+  season: string; // e.g. "2026/27"
+  goals: number;
+  assists: number;
+  appearances?: number;
+  minutesPlayed?: number;
+  goalInvolvementTarget?: number;
+  clubName?: string;
+  syncedFromTracker?: boolean;
+  notes?: string;
+  updatedAt?: string;
+}
+
+export const MAX_PLAYER_SEASON_STATS = 20;
 export const MAX_PLAYER_TALK_LOGS = 50;
 
 export function getLatestTalkLog(
