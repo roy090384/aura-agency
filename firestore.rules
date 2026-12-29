@@ -238,7 +238,7 @@ service cloud.firestore {
         allow delete: if isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canEditTracker == true && memberPerms(userId).canDeletePlayers == true);
       }
 
-      // International / foreign female prospects
+      // International / foreign prospects and agency club deals
       match /foreignProspects/{foreignProspectId} {
         allow read: if isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true);
         allow create, update: if (isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true))
@@ -246,7 +246,15 @@ service cloud.firestore {
           && request.resource.data.userId == userId
           && request.resource.data.fullName is string
           && request.resource.data.fullName.size() > 0
-          && request.resource.data.fullName.size() <= 128;
+          && request.resource.data.fullName.size() <= 128
+          && (!('dealType' in request.resource.data) || (request.resource.data.dealType is string && request.resource.data.dealType in ['inbound', 'client_move', 'renewal']))
+          && (!('linkedPlayerId' in request.resource.data) || (request.resource.data.linkedPlayerId is string && request.resource.data.linkedPlayerId.size() <= 128))
+          && (!('linkedRosterType' in request.resource.data) || (request.resource.data.linkedRosterType is string && request.resource.data.linkedRosterType in ['female', 'male']))
+          && (!('photoUrl' in request.resource.data) || (request.resource.data.photoUrl is string && request.resource.data.photoUrl.size() <= 2048))
+          && (!('currentContractExpiryDate' in request.resource.data) || (request.resource.data.currentContractExpiryDate is string && request.resource.data.currentContractExpiryDate.size() <= 32))
+          && (!('rosterApplied' in request.resource.data) || request.resource.data.rosterApplied is bool)
+          && (!('rosterAppliedAt' in request.resource.data) || (request.resource.data.rosterAppliedAt is string && request.resource.data.rosterAppliedAt.size() <= 32))
+          && (!('clubsOfferedTo' in request.resource.data) || (request.resource.data.clubsOfferedTo is list && request.resource.data.clubsOfferedTo.size() <= 30));
         allow delete: if isWorkspaceOwner(userId) || (isActiveTeamMember(userId) && memberPerms(userId).canAccessScouting == true && memberPerms(userId).canDeletePlayers == true);
       }
 

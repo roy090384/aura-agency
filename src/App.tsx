@@ -18,6 +18,7 @@ import {
   TrainingAgreementData,
   TeamMemberRule,
   WorkspacePermissions,
+  PlayerPosition,
   getPlayerPlayingClubName,
   isPlayerActiveInAgency,
   MAX_PLAYER_TALK_LOGS
@@ -43,6 +44,12 @@ import {
   scoutToTalkProspectDraft,
   scoutToForeignProspectDraft
 } from './utils/fmInsideScouting';
+import {
+  getDealType,
+  getSignedClubOffer,
+  getPrimaryClubOffer,
+  addMonthsToIsoDate
+} from './utils/foreignProspectUtils';
 import { TRANSLATIONS } from './translations/translations';
 import { Sidebar } from './components/Sidebar';
 import { TopHeader } from './components/TopHeader';
@@ -2353,7 +2360,7 @@ export default function App() {
     );
   };
 
-  // Handlers for International / Foreign Female Prospects
+  // Handlers for Agency Deals (Inbound Foreign, Client Moves, Renewals)
   const handleSaveForeignProspect = (savedForeign: ForeignProspect) => {
     if (currentUser && !permissions.canAccessScouting) return;
     setForeignProspects(prev => {
@@ -2369,8 +2376,170 @@ export default function App() {
       saveForeignProspectToFirestore(workspaceUid, savedForeign).catch(handleBackgroundQuotaError);
     }
     showToast(language === 'he'
-      ? `השחקנית הזרה "${savedForeign.fullName}" נשמרה בהצלחה.`
-      : `Foreign prospect "${savedForeign.fullName}" saved successfully.`);
+      ? `העסקה עבור "${savedForeign.fullName}" נשמרה בהצלחה.`
+      : `Deal for "${savedForeign.fullName}" saved successfully.`);
+  };
+
+  const handleApplyDealToRoster = (deal: ForeignProspect) => {
+    const signedOffer = getSignedClubOffer(deal) || getPrimaryClubOffer(deal);
+    const today = new Date().toISOString().split('T')[0];
+    const dealType = getDealType(deal);
+    const targetClub = signedOffer?.clubName || deal.currentClub || 'TBD';
+    const nextExpiry =
+      signedOffer?.contractMonths && signedOffer.contractMonths > 0
+        ? addMonthsToIsoDate(signedOffer.contractMonths, today)
+        : undefined;
+    const isLoan = signedOffer?.moveType === 'Loan';
+    const isRenewal = dealType === 'renewal' || signedOffer?.moveType === 'Renewal';
+
+    // 1. Existing linked roster player -> update club / loan / contract expiry
+    if (deal.linkedPlayerId && deal.linkedRosterType) {
+      if (currentUser && !permissions.canEditPlayers) {
+        showToast(
+          language === 'he'
+            ? 'אין לך הרשאה לעדכן שחקנים בסגל.'
+            : 'You do not have permission to edit roster players.'
+        );
+        return;
+      }
+      const isMaleRoster = deal.linkedRosterType === 'male';
+      const sourceList = isMaleRoster ? malePlayers : players;
+      const existing = sourceList.find(p => p.id === deal.linkedPlayerId);
+      if (!existing) {
+        showToast(
+          language === 'he'
+            ? 'השחקנ/ית המקושרת לא נמצאה בסגל.'
+            : 'Linked roster player was not found.'
+        );
+        return;
+      }
+
+      const logSummary = isRenewal
+        ? `Renewal signed with ${targetClub}${nextExpiry ? ` until ${nextExpiry}` : ''}.`
+        : isLoan
+        ? `Loan move signed to ${targetClub}${nextExpiry ? ` until ${nextExpiry}` : ''}.`
+        : `Transfer signed to ${targetClub}${nextExpiry ? ` until ${nextExpiry}` : ''}.`;
+
+      const newLog: ConversationLog = {
+        id: `log-deal-${Date.now()}`,
+        date: today,
+        channel: 'Club Meeting',
+        summary: logSummary,
+        nextAction: isRenewal ? 'Confirm registration & signed copy' : 'Complete medical & registration',
+        nextActionDone: false,
+        loggedBy: agents[0]?.name || 'Agency'
+      };
+
+      const updatedPlayer: Player = {
+        ...existing,
+        clubName: isLoan || isRenewal ? existing.clubName : targetClub,
+        isOnLoan: isLoan ? true : isRenewal ? existing.isOnLoan : false,
+        loanClubName: isLoan ? targetClub : isRenewal ? existing.loanClubName : undefined,
+        contractStartDate: isRenewal ? existing.contractStartDate : today,
+        contractExpiryDate: nextExpiry || existing.contractExpiryDate,
+        agencyFeePct: signedOffer?.commissionPct || existing.agencyFeePct,
+        status: isLoan ? 'On Loan' : 'Active',
+        talkLogs: [...(existing.talkLogs || []), newLog].slice(-MAX_PLAYER_TALK_LOGS)
+      };
+
+      if (isMaleRoster) {
+        setMalePlayers(prev => prev.map(p => (p.id === updatedPlayer.id ? updatedPlayer : p)));
+        if (currentUser && workspaceUid) {
+          saveMalePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+        }
+      } else {
+        setPlayers(prev => prev.map(p => (p.id === updatedPlayer.id ? updatedPlayer : p)));
+        if (currentUser && workspaceUid) {
+          savePlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
+        }
+      }
+
+      const updatedDeal: ForeignProspect = {
+        ...deal,
+        rosterApplied: true,
+        rosterAppliedAt: today,
+        updatedAt: today
+      };
+      setForeignProspects(prev => prev.map(d => (d.id === updatedDeal.id ? updatedDeal : d)));
+      if (currentUser && workspaceUid) {
+        saveForeignProspectToFirestore(workspaceUid, updatedDeal).catch(handleBackgroundQuotaError);
+      }
+
+      showToast(
+        language === 'he'
+          ? `"${existing.name}" עודכנה בסגל (${targetClub}).`
+          : `"${existing.name}" updated in roster (${targetClub}).`
+      );
+      return;
+    }
+
+    // 2. Inbound / unlinked signed deal -> create new player in matching roster
+    if (currentUser && !permissions.canCreatePlayers) {
+      showToast(
+        language === 'he'
+          ? 'אין לך הרשאה להוסיף שחקנים חדשים לסגל.'
+          : 'You do not have permission to create roster players.'
+      );
+      return;
+    }
+
+    const isMale = deal.gender === 'Male';
+    const newPlayerId = `${isMale ? 'mplayer' : 'player'}-${Date.now()}`;
+    const newPlayer: Player = {
+      id: newPlayerId,
+      name: deal.fullName,
+      photoUrl: deal.photoUrl || '',
+      age: deal.age || 22,
+      birthDate: deal.birthDate || '',
+      nationality: deal.nationalityPassport,
+      countryCode: '',
+      clubName: targetClub,
+      league: deal.targetMarkets?.[0] || deal.currentLeague || '-',
+      position: (deal.primaryPosition || 'Striker (ST)') as PlayerPosition,
+      secondaryPosition: deal.secondaryPosition,
+      jerseyNumber: 0,
+      dominantFoot: 'Right',
+      contractStartDate: today,
+      contractExpiryDate: nextExpiry || addMonthsToIsoDate(12, today),
+      status: isLoan ? 'On Loan' : 'Active',
+      marketValue: '',
+      agencyFeePct: signedOffer?.commissionPct || 10,
+      representationType: 'Exclusive',
+      videoHighlightsUrl: deal.profileLink,
+      notes: deal.agentNotes,
+      createdAt: today
+    };
+
+    if (isMale) {
+      setMalePlayers(prev => [newPlayer, ...prev]);
+      if (currentUser && workspaceUid) {
+        saveMalePlayerToFirestore(workspaceUid, newPlayer).catch(handleBackgroundQuotaError);
+      }
+    } else {
+      setPlayers(prev => [newPlayer, ...prev]);
+      if (currentUser && workspaceUid) {
+        savePlayerToFirestore(workspaceUid, newPlayer).catch(handleBackgroundQuotaError);
+      }
+    }
+
+    const updatedDeal: ForeignProspect = {
+      ...deal,
+      linkedPlayerId: newPlayerId,
+      linkedRosterType: isMale ? 'male' : 'female',
+      rosterApplied: true,
+      rosterAppliedAt: today,
+      updatedAt: today
+    };
+    setForeignProspects(prev => prev.map(d => (d.id === updatedDeal.id ? updatedDeal : d)));
+    if (currentUser && workspaceUid) {
+      saveForeignProspectToFirestore(workspaceUid, updatedDeal).catch(handleBackgroundQuotaError);
+    }
+
+    showToast(
+      language === 'he'
+        ? `"${deal.fullName}" נוספה לסגל ${isMale ? 'הגברים' : 'הנשים'}.`
+        : `"${deal.fullName}" added to ${isMale ? 'Male' : 'Female'} Roster.`
+    );
   };
 
   // Handlers for Female Scouting (FMInside 1-100)
@@ -3021,6 +3190,7 @@ export default function App() {
             }}
             onUpdateDeal={handleSaveForeignProspect}
             onRequestDeleteDeal={handleRequestDeleteForeignProspect}
+            onApplyDealToRoster={handleApplyDealToRoster}
             language={language}
             currency={currency}
           />
@@ -3309,7 +3479,7 @@ export default function App() {
         agents={agents}
       />
 
-      {/* International / Foreign Female Prospect Modal */}
+      {/* Agency Deal Modal (Inbound Foreign / Client Move / Renewal) */}
       <ForeignProspectModal
         isOpen={isForeignProspectModalOpen}
         onClose={() => {
@@ -3318,6 +3488,9 @@ export default function App() {
         }}
         onSave={handleSaveForeignProspect}
         prospectToEdit={foreignProspectToEdit}
+        players={players}
+        malePlayers={malePlayers}
+        defaultCurrency={currency}
         language={language}
       />
 

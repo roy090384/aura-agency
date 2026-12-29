@@ -1,33 +1,64 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   ForeignProspect,
   TargetMarketOption,
   ForeignNegotiationStatus,
   ClubOfferEntry,
   ClubOfferStatus,
+  DealMoveType,
+  DealType,
+  Currency,
+  Player,
   PlayerPosition,
   PlayerGender,
   WindowRelevance,
   Language
 } from '../types/player';
 import {
+  DEAL_TYPE_OPTIONS,
+  DEAL_MOVE_TYPE_OPTIONS,
   WINDOW_RELEVANCE_OPTIONS,
+  getDealType,
   getClubOfferDaysElapsed,
   isOfferAwaitingResponse,
-  getClubOfferCounterStyle
+  getClubOfferCounterStyle,
+  estimateOfferCommission,
+  formatDealMoney,
+  getMoveTypeLabel
 } from '../utils/foreignProspectUtils';
 import { ISRAELI_WOMEN_CLUBS, formatWomenClubValue } from '../data/womenClubs';
 import { ISRAELI_MALE_YOUTH_CLUBS, formatMaleClubValue, loadCustomMaleClubs } from '../data/maleClubs';
+import { isEuCountry } from '../data/countries';
 import { POSITION_TRANSLATIONS, MALE_POSITION_TRANSLATIONS } from '../translations/translations';
 import { calculateAgeFromBirthDate } from '../utils/birthdayAlerts';
+import { CURRENCY_SYMBOLS } from '../utils/currency';
 import { NationalitySelect } from './NationalitySelect';
-import { X, Globe, Plus, Trash2, Building2, Link as LinkIcon, Banknote, ShieldCheck, Users, Calendar } from 'lucide-react';
+import { PlayerAvatarCircle } from './DashboardVisuals';
+import {
+  X,
+  Globe,
+  Plus,
+  Trash2,
+  Building2,
+  Link as LinkIcon,
+  Banknote,
+  ShieldCheck,
+  Users,
+  Calendar,
+  ArrowLeftRight,
+  RefreshCw,
+  SlidersHorizontal,
+  Unlink
+} from 'lucide-react';
 
 interface ForeignProspectModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (prospect: ForeignProspect) => void;
   prospectToEdit?: ForeignProspect | null;
+  players?: Player[];
+  malePlayers?: Player[];
+  defaultCurrency?: Currency;
   language?: Language;
 }
 
@@ -63,11 +94,15 @@ export const OFFER_STATUS_OPTIONS: { value: ClubOfferStatus; en: string; he: str
   { value: 'Sent', en: 'Sent', he: 'נשלח' },
   { value: 'Reviewing', en: 'Reviewing', he: 'בבדיקה' },
   { value: 'Interested', en: 'Interested', he: 'מעוניינת' },
+  { value: 'Offer Received', en: 'Offer Received', he: 'התקבלה הצעה' },
+  { value: 'Terms Agreed', en: 'Terms Agreed', he: 'תנאים סוכמו' },
+  { value: 'Signed', en: 'Signed', he: 'נחתם' },
   { value: 'Declined', en: 'Declined', he: 'נדחה' }
 ];
 
 const PASSPORT_CATEGORIES = [
   { value: 'EU Passport', en: 'EU Passport', he: 'דרכון אירופי (EU)' },
+  { value: 'Israeli', en: 'Israeli / Local', he: 'ישראלי/ת / מקומי' },
   { value: 'US / North America', en: 'US / North America', he: 'ארה"ב / צפון אמריקה' },
   { value: 'South America', en: 'South America', he: 'דרום אמריקה' },
   { value: 'Africa', en: 'Africa', he: 'אפריקה' },
@@ -76,14 +111,30 @@ const PASSPORT_CATEGORIES = [
   { value: 'Other', en: 'Other', he: 'אחר' }
 ];
 
+function parsePositiveNum(raw: string): number | undefined {
+  if (!raw.trim()) return undefined;
+  const n = Number(raw);
+  return isNaN(n) || n <= 0 ? undefined : n;
+}
+
 export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
   isOpen,
   onClose,
   onSave,
   prospectToEdit,
+  players = [],
+  malePlayers = [],
+  defaultCurrency = 'EUR',
   language = 'en'
 }) => {
   const isHe = language === 'he';
+
+  const [dealType, setDealType] = useState<DealType>('inbound');
+  const [linkedPlayerId, setLinkedPlayerId] = useState<string>('');
+  const [linkedRosterType, setLinkedRosterType] = useState<'female' | 'male' | ''>('');
+  const [photoUrl, setPhotoUrl] = useState<string>('');
+  const [currentContractExpiryDate, setCurrentContractExpiryDate] = useState<string>('');
+  const [rosterSearch, setRosterSearch] = useState('');
 
   const [gender, setGender] = useState<PlayerGender>('Female');
   const [fullName, setFullName] = useState('');
@@ -108,9 +159,26 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
   const [draftOfferStatus, setDraftOfferStatus] = useState<ClubOfferStatus>('Sent');
   const [draftOfferDate, setDraftOfferDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [draftOfferNotes, setDraftOfferNotes] = useState('');
+  const [draftMoveType, setDraftMoveType] = useState<DealMoveType>('Permanent');
+  const [draftSalaryMonthly, setDraftSalaryMonthly] = useState('');
+  const [draftSalaryCurrency, setDraftSalaryCurrency] = useState<Currency>(defaultCurrency);
+  const [draftContractMonths, setDraftContractMonths] = useState('');
+  const [draftTransferFee, setDraftTransferFee] = useState('');
+  const [draftTrainingComp, setDraftTrainingComp] = useState('');
+  const [draftCommissionPct, setDraftCommissionPct] = useState('');
+  const [draftResponseDeadline, setDraftResponseDeadline] = useState('');
+  const [showDraftTerms, setShowDraftTerms] = useState(false);
+  const [expandedOfferEditId, setExpandedOfferEditId] = useState<string | null>(null);
 
   useEffect(() => {
+    const today = new Date().toISOString().split('T')[0];
     if (prospectToEdit) {
+      const nextDealType = getDealType(prospectToEdit);
+      setDealType(nextDealType);
+      setLinkedPlayerId(prospectToEdit.linkedPlayerId || '');
+      setLinkedRosterType(prospectToEdit.linkedRosterType || '');
+      setPhotoUrl(prospectToEdit.photoUrl || '');
+      setCurrentContractExpiryDate(prospectToEdit.currentContractExpiryDate || '');
       setGender(prospectToEdit.gender === 'Male' ? 'Male' : 'Female');
       setFullName(prospectToEdit.fullName);
       setPassportCategory(prospectToEdit.passportCategory || 'EU Passport');
@@ -132,7 +200,13 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
       setSalaryExpectations(prospectToEdit.salaryExpectations || '');
       setProfileLink(prospectToEdit.profileLink || '');
       setAgentNotes(prospectToEdit.agentNotes || '');
+      setDraftMoveType(nextDealType === 'renewal' ? 'Renewal' : 'Permanent');
     } else {
+      setDealType('inbound');
+      setLinkedPlayerId('');
+      setLinkedRosterType('');
+      setPhotoUrl('');
+      setCurrentContractExpiryDate('');
       setGender('Female');
       setFullName('');
       setPassportCategory('EU Passport');
@@ -150,12 +224,42 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
       setSalaryExpectations('');
       setProfileLink('');
       setAgentNotes('');
+      setDraftMoveType('Permanent');
     }
+    setRosterSearch('');
     setDraftClubName('');
     setDraftOfferStatus('Sent');
-    setDraftOfferDate(new Date().toISOString().split('T')[0]);
+    setDraftOfferDate(today);
     setDraftOfferNotes('');
-  }, [prospectToEdit, isOpen]);
+    setDraftSalaryMonthly('');
+    setDraftSalaryCurrency(defaultCurrency);
+    setDraftContractMonths('');
+    setDraftTransferFee('');
+    setDraftTrainingComp('');
+    setDraftCommissionPct('');
+    setDraftResponseDeadline('');
+    setShowDraftTerms(false);
+    setExpandedOfferEditId(null);
+  }, [prospectToEdit, isOpen, defaultCurrency]);
+
+  const rosterOptions = useMemo(() => {
+    const q = rosterSearch.trim().toLowerCase();
+    const combine = [
+      ...players.map(p => ({ player: p, rosterType: 'female' as const })),
+      ...malePlayers.map(p => ({ player: p, rosterType: 'male' as const }))
+    ];
+    return combine
+      .filter(({ player }) => player.status !== 'Retired' && player.status !== 'Left Agency')
+      .filter(({ player }) => {
+        if (!q) return true;
+        return (
+          player.name.toLowerCase().includes(q) ||
+          player.clubName.toLowerCase().includes(q) ||
+          player.position.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => a.player.name.localeCompare(b.player.name));
+  }, [players, malePlayers, rosterSearch]);
 
   if (!isOpen) return null;
 
@@ -164,59 +268,144 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
   const customMaleClubs = isMale ? loadCustomMaleClubs() : [];
   const maleOfferSuggestions = isMale ? [...ISRAELI_MALE_YOUTH_CLUBS, ...customMaleClubs] : [];
 
+  const handleDealTypeSwitch = (nextType: DealType) => {
+    setDealType(nextType);
+    if (nextType === 'renewal') {
+      setDraftMoveType('Renewal');
+      if (currentClub && !draftClubName) {
+        setDraftClubName(currentClub);
+      }
+      setNegotiationStatus(prev =>
+        prev === 'Initial Contact' ? 'Signed with Agency' : prev
+      );
+    } else if (nextType === 'client_move') {
+      setDraftMoveType(prev => (prev === 'Renewal' ? 'Permanent' : prev));
+      setNegotiationStatus(prev =>
+        prev === 'Initial Contact' ? 'Signed with Agency' : prev
+      );
+    } else {
+      setDraftMoveType(prev => (prev === 'Renewal' ? 'Permanent' : prev));
+    }
+  };
+
+  const handleLinkRosterPlayer = (compositeValue: string) => {
+    if (!compositeValue) {
+      setLinkedPlayerId('');
+      setLinkedRosterType('');
+      setPhotoUrl('');
+      setCurrentContractExpiryDate('');
+      return;
+    }
+    const [rType, pId] = compositeValue.split(':');
+    const source = rType === 'male' ? malePlayers : players;
+    const found = source.find(p => p.id === pId);
+    if (!found) return;
+
+    setLinkedPlayerId(found.id);
+    setLinkedRosterType(rType === 'male' ? 'male' : 'female');
+    setPhotoUrl(found.photoUrl || '');
+    setGender(rType === 'male' ? 'Male' : 'Female');
+    setFullName(found.name);
+    setNationalityPassport(found.nationality || '');
+    if (found.nationality?.toLowerCase().includes('israel')) {
+      setPassportCategory('Israeli');
+    } else if (isEuCountry(found.nationality || '', found.countryCode)) {
+      setPassportCategory('EU Passport');
+    }
+    setBirthDate(found.birthDate || '');
+    setAge(found.age || (found.birthDate ? calculateAgeFromBirthDate(found.birthDate) : 22));
+    setPrimaryPosition(found.position || 'Striker (ST)');
+    setSecondaryPosition(found.secondaryPosition || '');
+    setCurrentClub(found.clubName || '');
+    setCurrentLeague(found.league || '');
+    setCurrentContractExpiryDate(found.contractExpiryDate || '');
+    if (found.videoHighlightsUrl && !profileLink) {
+      setProfileLink(found.videoHighlightsUrl);
+    }
+    if (found.agencyFeePct && !draftCommissionPct) {
+      setDraftCommissionPct(String(found.agencyFeePct));
+    }
+    if (dealType === 'renewal' && found.clubName) {
+      setDraftClubName(found.clubName);
+      setDraftMoveType('Renewal');
+    }
+    setNegotiationStatus('Signed with Agency');
+  };
+
+  const handleUnlinkPlayer = () => {
+    setLinkedPlayerId('');
+    setLinkedRosterType('');
+    setPhotoUrl('');
+    setCurrentContractExpiryDate('');
+  };
+
   const toggleMarket = (market: TargetMarketOption) => {
     setTargetMarkets(prev =>
       prev.includes(market) ? prev.filter(m => m !== market) : [...prev, market]
     );
   };
 
-  const handleAddClubOffer = () => {
+  const buildDraftOffer = (): ClubOfferEntry | null => {
     const trimmed = draftClubName.trim();
-    if (!trimmed) return;
-    const newEntry: ClubOfferEntry = {
+    if (!trimmed) return null;
+    const entry: ClubOfferEntry = {
       id: `offer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       clubName: trimmed,
       status: draftOfferStatus,
       date: draftOfferDate || new Date().toISOString().split('T')[0],
-      notes: draftOfferNotes.trim() || undefined
+      notes: draftOfferNotes.trim() || undefined,
+      moveType: draftMoveType,
+      salaryMonthly: parsePositiveNum(draftSalaryMonthly),
+      salaryCurrency: parsePositiveNum(draftSalaryMonthly) || parsePositiveNum(draftTransferFee) || parsePositiveNum(draftTrainingComp)
+        ? draftSalaryCurrency
+        : undefined,
+      contractMonths: parsePositiveNum(draftContractMonths),
+      transferFee: parsePositiveNum(draftTransferFee),
+      trainingCompensation: parsePositiveNum(draftTrainingComp),
+      commissionPct: parsePositiveNum(draftCommissionPct),
+      responseDeadline: draftResponseDeadline || undefined
     };
-    setClubsOfferedTo(prev => [...prev, newEntry]);
+    return entry;
+  };
+
+  const handleAddClubOffer = () => {
+    const entry = buildDraftOffer();
+    if (!entry) return;
+    setClubsOfferedTo(prev => [...prev, entry]);
     setDraftClubName('');
     setDraftOfferStatus('Sent');
     setDraftOfferDate(new Date().toISOString().split('T')[0]);
     setDraftOfferNotes('');
+    setDraftSalaryMonthly('');
+    setDraftContractMonths('');
+    setDraftTransferFee('');
+    setDraftTrainingComp('');
+    setDraftResponseDeadline('');
   };
 
-  const handleUpdateOfferStatus = (offerId: string, status: ClubOfferStatus) => {
+  const handleUpdateOfferField = <K extends keyof ClubOfferEntry>(
+    offerId: string,
+    field: K,
+    value: ClubOfferEntry[K]
+  ) => {
     setClubsOfferedTo(prev =>
-      prev.map(o => (o.id === offerId ? { ...o, status } : o))
-    );
-  };
-
-  const handleUpdateOfferDate = (offerId: string, date: string) => {
-    setClubsOfferedTo(prev =>
-      prev.map(o => (o.id === offerId ? { ...o, date } : o))
+      prev.map(o => (o.id === offerId ? { ...o, [field]: value } : o))
     );
   };
 
   const handleRemoveOffer = (offerId: string) => {
     setClubsOfferedTo(prev => prev.filter(o => o.id !== offerId));
+    if (expandedOfferEditId === offerId) setExpandedOfferEditId(null);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !nationalityPassport.trim()) return;
 
-    // Auto-include any pending draft club offer so nothing typed is lost
-    let finalOffers = [...clubsOfferedTo];
-    if (draftClubName.trim()) {
-      finalOffers.push({
-        id: `offer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        clubName: draftClubName.trim(),
-        status: draftOfferStatus,
-        date: draftOfferDate || new Date().toISOString().split('T')[0],
-        notes: draftOfferNotes.trim() || undefined
-      });
+    const finalOffers = [...clubsOfferedTo];
+    const pendingDraft = buildDraftOffer();
+    if (pendingDraft) {
+      finalOffers.push(pendingDraft);
     }
 
     const nowIso = new Date().toISOString().split('T')[0];
@@ -228,6 +417,13 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
 
     const saved: ForeignProspect = {
       id: prospectToEdit ? prospectToEdit.id : `fpros-${Date.now()}`,
+      dealType,
+      linkedPlayerId: linkedPlayerId || undefined,
+      linkedRosterType: linkedRosterType ? linkedRosterType : undefined,
+      photoUrl: photoUrl || undefined,
+      currentContractExpiryDate: currentContractExpiryDate || undefined,
+      rosterApplied: prospectToEdit?.rosterApplied,
+      rosterAppliedAt: prospectToEdit?.rosterAppliedAt,
       fullName: fullName.trim(),
       gender,
       nationalityPassport: nationalityPassport.trim(),
@@ -254,29 +450,58 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
     onClose();
   };
 
+  const modalTitle = prospectToEdit
+    ? isHe
+      ? dealType === 'client_move'
+        ? 'עריכת עסקת מעבר שחקן/ית'
+        : dealType === 'renewal'
+        ? 'עריכת חידוש / הצעה נכנסת'
+        : 'עריכת עסקת שחקנ/ית זרה'
+      : dealType === 'client_move'
+      ? 'Edit Client Move Deal'
+      : dealType === 'renewal'
+      ? 'Edit Renewal / Incoming Offer'
+      : 'Edit Inbound Foreign Deal'
+    : isHe
+    ? dealType === 'client_move'
+      ? 'עסקת מעבר חדשה לשחקנ/ית שלנו'
+      : dealType === 'renewal'
+      ? 'חידוש חוזה / הצעה נכנסת'
+      : 'עסקת שחקנ/ית זרה מחו״ל'
+    : dealType === 'client_move'
+    ? 'New Client Move Deal'
+    : dealType === 'renewal'
+    ? 'New Renewal / Incoming Offer'
+    : 'New Inbound Foreign Deal';
+
+  const HeaderIcon =
+    dealType === 'client_move' ? ArrowLeftRight : dealType === 'renewal' ? RefreshCw : Globe;
+  const headerIconBg =
+    dealType === 'client_move'
+      ? 'bg-gold-600'
+      : dealType === 'renewal'
+      ? 'bg-emerald-600'
+      : 'bg-sky-600';
+
+  const isLinkedRosterDeal = Boolean(linkedPlayerId && linkedRosterType);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
       <div className="relative w-full max-w-3xl bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 my-6 overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-sky-600 text-white shrink-0">
-              <Globe className="w-4 h-4" />
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`p-2 rounded-xl text-white shrink-0 ${headerIconBg}`}>
+              <HeaderIcon className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                {prospectToEdit
-                  ? isHe
-                    ? isMale ? 'עריכת מועמד זר / בינלאומי' : 'עריכת מועמדת זרה / בינלאומית'
-                    : 'Edit International / Foreign Prospect'
-                  : isHe
-                  ? isMale ? 'הוספת מועמד זר / בינלאומי (ישראל / אירופה)' : 'הוספת מועמדת זרה / בינלאומית (ישראל / אירופה)'
-                  : isMale ? 'Add International / Foreign Male Prospect' : 'Add International / Foreign Female Prospect'}
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
+                {modalTitle}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isHe
-                  ? 'ניהול מו"מ להחתמה בסוכנות והצעות לשיבוץ בקבוצות בישראל ובאירופה.'
-                  : 'Track non-Israeli player signing negotiations, passport quotas, and club placement pitches.'}
+                  ? 'נהל עסקאות זרים, מעברי שחקני הסגל והצעות חידוש עם תנאי חוזה ועמלות.'
+                  : 'Track foreign placements, roster client moves, and renewals with real offer terms and commission.'}
               </p>
             </div>
           </div>
@@ -285,7 +510,7 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -293,6 +518,145 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-5 max-h-[78vh] overflow-y-auto">
+          {/* Deal Type Selector */}
+          <div className="space-y-2">
+            <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+              {isHe ? 'סוג עסקה' : 'Deal Type'}
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {DEAL_TYPE_OPTIONS.map(opt => {
+                const active = dealType === opt.value;
+                const Icon =
+                  opt.value === 'inbound'
+                    ? Globe
+                    : opt.value === 'client_move'
+                    ? ArrowLeftRight
+                    : RefreshCw;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => handleDealTypeSwitch(opt.value)}
+                    className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left rtl:text-right transition-colors ${
+                      active
+                        ? 'bg-slate-900 dark:bg-slate-100 border-slate-900 dark:border-slate-100 text-white dark:text-slate-900'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-gold-400 dark:text-gold-600' : opt.accentText
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold truncate">
+                        {isHe ? opt.he : opt.en}
+                      </div>
+                      <div
+                        className={`text-[10px] truncate ${
+                          active ? 'text-slate-300 dark:text-slate-600' : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {opt.value === 'inbound'
+                          ? isHe ? 'שחקנ/ית מחו״ל למועדונים' : 'Abroad → clubs'
+                          : opt.value === 'client_move'
+                          ? isHe ? 'שחקנ/ית סגל לקבוצה חדשה' : 'Roster player → new club'
+                          : isHe ? 'הארכת חוזה / הצעה נכנסת' : 'Extend or incoming bid'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Link to Roster Player (for Client Move & Renewal) */}
+          {dealType !== 'inbound' && (
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>{isHe ? 'קישור לשחקנ/ית מהסגל' : 'Link Existing Roster Player'}</span>
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                    {isHe
+                      ? 'ממלא אוטומטית תמונה, קבוצה נוכחית, עמדה ותוקף חוזה.'
+                      : 'Auto-fills photo, club, position, nationality, and contract expiry.'}
+                  </span>
+                </div>
+                {isLinkedRosterDeal && (
+                  <button
+                    type="button"
+                    onClick={handleUnlinkPlayer}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800"
+                  >
+                    <Unlink className="w-3 h-3" />
+                    <span>{isHe ? 'נתק קישור' : 'Unlink'}</span>
+                  </button>
+                )}
+              </div>
+
+              {isLinkedRosterDeal ? (
+                <div className="flex items-center gap-3 p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                  <PlayerAvatarCircle
+                    name={fullName}
+                    photoUrl={photoUrl || undefined}
+                    size="md"
+                    ring={linkedRosterType === 'male' ? 'sky' : 'gold'}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                      {fullName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {currentClub} · {primaryPosition}
+                      {currentContractExpiryDate && (
+                        <>
+                          {' '}· {isHe ? 'סיום חוזה' : 'Contract ends'}{' '}
+                          <span className="font-mono tabular-nums">{currentContractExpiryDate}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                    {linkedRosterType === 'male'
+                      ? isHe ? 'סגל גברים' : 'Male Roster'
+                      : isHe ? 'סגל נשים' : 'Female Roster'}
+                  </span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <input
+                    type="text"
+                    value={rosterSearch}
+                    onChange={e => setRosterSearch(e.target.value)}
+                    placeholder={isHe ? 'סינון שחקנים לפי שם או מועדון...' : 'Filter roster by name or club...'}
+                    className="sm:col-span-5 px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                  />
+                  <select
+                    value={isLinkedRosterDeal ? `${linkedRosterType}:${linkedPlayerId}` : ''}
+                    onChange={e => handleLinkRosterPlayer(e.target.value)}
+                    className="sm:col-span-7 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                  >
+                    <option value="">
+                      {isHe ? '-- בחר שחקן/ית מהסגל (אופציונלי) --' : '-- Select roster player to auto-fill --'}
+                    </option>
+                    {rosterOptions.map(({ player, rosterType }) => (
+                      <option
+                        key={`${rosterType}:${player.id}`}
+                        value={`${rosterType}:${player.id}`}
+                      >
+                        {player.name} — {player.clubName} ({rosterType === 'male' ? (isHe ? 'גברים' : 'M') : isHe ? 'נשים' : 'F'})
+                        {player.contractExpiryDate ? ` · exp ${player.contractExpiryDate}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Gender Toggle: Female vs Male */}
           <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -303,7 +667,7 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
               <span className="text-[11px] text-slate-500 block mt-0.5">
                 {isHe
                   ? 'בחירת גברים תעדכן את הצעות הקבוצות בישראל למועדוני גברים'
-                  : 'Selecting Male switches Israeli club pitch suggestions to Men clubs'}
+                  : 'Selecting Male switches Israeli club suggestions to Men clubs'}
               </span>
             </div>
             <div className="flex items-center p-1 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 shrink-0">
@@ -330,14 +694,14 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
 
           {/* 1. Identity & Passport */}
           <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400">
-              {isHe ? (isMale ? 'פרטי שחקן ודרכון (למכסת זרים)' : 'פרטי שחקנית ודרכון (למכסת זרות)') : 'Player Identity & Passport Quota'}
+            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">
+              {isHe ? 'פרטי שחקנ/ית ודרכון' : 'Player Identity & Passport'}
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  {isHe ? 'שם מלא של השחקנית *' : 'Player Full Name *'}
+                  {isHe ? 'שם מלא *' : 'Player Full Name *'}
                 </label>
                 <input
                   type="text"
@@ -375,6 +739,8 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
                     setNationalityPassport(selectedCountryName);
                     if (country?.isEu) {
                       setPassportCategory('EU Passport');
+                    } else if (selectedCountryName.toLowerCase().includes('israel')) {
+                      setPassportCategory('Israeli');
                     }
                   }}
                   language={language}
@@ -398,7 +764,7 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
                       setAge(calculateAgeFromBirthDate(val));
                     }
                   }}
-                  className="w-full px-3 py-2 text-xs sm:text-sm font-mono-tabular rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                  className="w-full px-3 py-2 text-xs sm:text-sm font-mono tabular-nums rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
                 />
               </div>
 
@@ -412,7 +778,7 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
                   max={45}
                   value={age}
                   onChange={e => setAge(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs sm:text-sm font-mono-tabular font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400"
+                  className="w-full px-3 py-2 text-xs sm:text-sm font-mono tabular-nums font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-emerald-700 dark:text-emerald-400"
                 />
               </div>
             </div>
@@ -482,7 +848,7 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
             </div>
           </div>
 
-          {/* 3. Target Market, Window Relevance & Agency Signing / Negotiation Status */}
+          {/* 3. Target Market, Window Relevance & Agency Status */}
           <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
               <div>
@@ -514,11 +880,7 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
                 <div>
                   <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-2 flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>
-                      {isHe
-                        ? 'סטטוס מו"מ בסוכנות *'
-                        : 'Negotiation Status *'}
-                    </span>
+                    <span>{isHe ? 'סטטוס מו"מ *' : 'Deal Status *'}</span>
                   </label>
                   <select
                     value={negotiationStatus}
@@ -529,7 +891,7 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
                   >
                     {FOREIGN_STATUS_OPTIONS.map(st => (
                       <option key={st.value} value={st.value}>
-                        {isHe ? `${st.he} (${st.en})` : st.en}
+                        {isHe ? `${st.he}` : st.en}
                       </option>
                     ))}
                   </select>
@@ -538,9 +900,7 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
                 <div>
                   <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-2 flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5 text-sky-600" />
-                    <span>
-                      {isHe ? 'רלוונטיות לחלון העברות' : 'Window Relevance'}
-                    </span>
+                    <span>{isHe ? 'רלוונטיות לחלון' : 'Window Relevance'}</span>
                   </label>
                   <select
                     value={windowRelevance}
@@ -558,187 +918,536 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
             </div>
           </div>
 
-          {/* 4. Clubs Offered To (Per-Club Offer Date & No-Response Tracker) */}
-          <div className="p-4 rounded-xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 space-y-3">
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-sky-900 dark:text-sky-300 flex items-center gap-1.5">
-                <Building2 className="w-4 h-4" />
-                <span>
+          {/* 4. Clubs Offered To & Real Offer Terms */}
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <span>
+                    {isHe
+                      ? 'הצעות לקבוצות, תנאי חוזה ועמלות'
+                      : 'Club Offers, Contract Terms & Commission'}
+                  </span>
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   {isHe
-                    ? 'מעקב הצעות לקבוצות וזמן המתנה למענה'
-                    : 'Clubs Offered To & Per-Club Response Timer'}
+                    ? 'הוסף קבוצות עם סוג מעבר, שכר חודשי, אורך חוזה, דמי העברה/הכשרה ואחוז עמלה.'
+                    : 'Log each club with move type, monthly salary, duration, fee/training comp, and commission %.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDraftTerms(prev => !prev)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>
+                  {showDraftTerms
+                    ? isHe ? 'הסתר תנאים' : 'Hide Terms'
+                    : isHe ? 'הוסף תנאי הצעה' : 'Offer Terms'}
                 </span>
-              </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                {isHe
-                  ? 'תעד כל קבוצה שאליה נשלחה הצעה, תאריך ההגשה וספירת הימים שחלפו ללא מענה.'
-                  : 'Track each club pitched with its exact offer date and live elapsed days while awaiting a club response.'}
-              </p>
+              </button>
             </div>
 
             {/* Add new club offer row */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
-              <div className="sm:col-span-4">
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {isHe ? 'שם הקבוצה (ישראל / אירופה)' : 'Club Name (Israel / Europe)'}
-                </label>
-                <input
-                  type="text"
-                  list="foreign-clubs-offer-suggestions"
-                  value={draftClubName}
-                  onChange={e => setDraftClubName(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddClubOffer();
+            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div className="sm:col-span-4">
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isHe ? 'שם הקבוצה' : 'Club Name'}
+                  </label>
+                  <input
+                    type="text"
+                    list="foreign-clubs-offer-suggestions"
+                    value={draftClubName}
+                    onChange={e => setDraftClubName(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddClubOffer();
+                      }
+                    }}
+                    placeholder={
+                      isMale
+                        ? isHe ? 'לדוגמה: מכבי חיפה / FC Basel' : 'e.g. Maccabi Haifa / FC Basel'
+                        : isHe ? 'לדוגמה: מ.ס. קריית גת / Braga' : 'e.g. Kiryat Gat / FC Basel'
                     }
-                  }}
-                  placeholder={
-                    isMale
-                      ? isHe ? 'לדוגמה: מכבי חיפה / FC Basel' : 'e.g. Maccabi Haifa / FC Basel'
-                      : isHe ? 'לדוגמה: מ.ס. קריית גת / Braga' : 'e.g. Kiryat Gat / FC Basel'
-                  }
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-                <datalist id="foreign-clubs-offer-suggestions">
-                  {isMale
-                    ? maleOfferSuggestions.map(c => (
-                        <option key={c.id} value={formatMaleClubValue(c, language)} />
-                      ))
-                    : ISRAELI_WOMEN_CLUBS.map(c => (
-                        <option key={c.id} value={formatWomenClubValue(c, language)} />
-                      ))}
-                </datalist>
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                  />
+                  <datalist id="foreign-clubs-offer-suggestions">
+                    {isMale
+                      ? maleOfferSuggestions.map(c => (
+                          <option key={c.id} value={formatMaleClubValue(c, language)} />
+                        ))
+                      : ISRAELI_WOMEN_CLUBS.map(c => (
+                          <option key={c.id} value={formatWomenClubValue(c, language)} />
+                        ))}
+                  </datalist>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isHe ? 'סוג מעבר' : 'Move Type'}
+                  </label>
+                  <select
+                    value={draftMoveType}
+                    onChange={e => setDraftMoveType(e.target.value as DealMoveType)}
+                    className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                  >
+                    {DEAL_MOVE_TYPE_OPTIONS.map(m => (
+                      <option key={m.value} value={m.value}>
+                        {isHe ? m.he : m.en}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isHe ? 'תאריך' : 'Date'}
+                  </label>
+                  <input
+                    type="date"
+                    value={draftOfferDate}
+                    onChange={e => setDraftOfferDate(e.target.value)}
+                    className="w-full px-2 py-1.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isHe ? 'סטטוס' : 'Status'}
+                  </label>
+                  <select
+                    value={draftOfferStatus}
+                    onChange={e => setDraftOfferStatus(e.target.value as ClubOfferStatus)}
+                    className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                  >
+                    {OFFER_STATUS_OPTIONS.map(o => (
+                      <option key={o.value} value={o.value}>
+                        {isHe ? o.he : o.en}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <button
+                    type="button"
+                    onClick={handleAddClubOffer}
+                    className="w-full flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{isHe ? 'הוסף' : 'Add'}</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {isHe ? 'תאריך הצעה' : 'Offer Date'}
-                </label>
-                <input
-                  type="date"
-                  value={draftOfferDate}
-                  onChange={e => setDraftOfferDate(e.target.value)}
-                  className="w-full px-2 py-1.5 text-xs font-mono tabular-nums rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {isHe ? 'סטטוס הצעה' : 'Offer Status'}
-                </label>
-                <select
-                  value={draftOfferStatus}
-                  onChange={e => setDraftOfferStatus(e.target.value as ClubOfferStatus)}
-                  className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
-                >
-                  {OFFER_STATUS_OPTIONS.map(o => (
-                    <option key={o.value} value={o.value}>
-                      {isHe ? o.he : o.en}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {isHe ? 'הערה קצרה' : 'Note (opt.)'}
-                </label>
-                <input
-                  type="text"
-                  value={draftOfferNotes}
-                  onChange={e => setDraftOfferNotes(e.target.value)}
-                  placeholder={isHe ? 'תגובה / פרטים' : 'Feedback'}
-                  className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <button
-                  type="button"
-                  onClick={handleAddClubOffer}
-                  className="w-full flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-lg bg-sky-700 hover:bg-sky-800 text-white transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{isHe ? 'הוסף' : 'Add'}</span>
-                </button>
-              </div>
+              {showDraftTerms && (
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                      {isHe ? 'שכר חודשי' : 'Salary / mo'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={draftSalaryMonthly}
+                      onChange={e => setDraftSalaryMonthly(e.target.value)}
+                      placeholder="3000"
+                      className="w-full px-2 py-1 text-xs font-mono tabular-nums rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                      {isHe ? 'מטבע' : 'Currency'}
+                    </label>
+                    <select
+                      value={draftSalaryCurrency}
+                      onChange={e => setDraftSalaryCurrency(e.target.value as Currency)}
+                      className="w-full px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                    >
+                      <option value="EUR">EUR (€)</option>
+                      <option value="USD">USD ($)</option>
+                      <option value="ILS">ILS (₪)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                      {isHe ? 'חודשי חוזה' : 'Months'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={72}
+                      value={draftContractMonths}
+                      onChange={e => setDraftContractMonths(e.target.value)}
+                      placeholder="12"
+                      className="w-full px-2 py-1 text-xs font-mono tabular-nums rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                      {isHe ? 'דמי העברה' : 'Transfer Fee'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={draftTransferFee}
+                      onChange={e => setDraftTransferFee(e.target.value)}
+                      placeholder="0"
+                      className="w-full px-2 py-1 text-xs font-mono tabular-nums rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                      {isHe ? 'דמי הכשרה' : 'Training Comp'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={draftTrainingComp}
+                      onChange={e => setDraftTrainingComp(e.target.value)}
+                      placeholder="0"
+                      className="w-full px-2 py-1 text-xs font-mono tabular-nums rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                      {isHe ? 'עמלה %' : 'Comm. %'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      step="0.5"
+                      value={draftCommissionPct}
+                      onChange={e => setDraftCommissionPct(e.target.value)}
+                      placeholder="10"
+                      className="w-full px-2 py-1 text-xs font-mono tabular-nums rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div className="col-span-2 sm:col-span-2">
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                      {isHe ? 'דדליין לתשובה' : 'Response Deadline'}
+                    </label>
+                    <input
+                      type="date"
+                      value={draftResponseDeadline}
+                      onChange={e => setDraftResponseDeadline(e.target.value)}
+                      className="w-full px-2 py-1 text-xs font-mono tabular-nums rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div className="col-span-2 sm:col-span-4">
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                      {isHe ? 'הערה להצעה' : 'Offer Note'}
+                    </label>
+                    <input
+                      type="text"
+                      value={draftOfferNotes}
+                      onChange={e => setDraftOfferNotes(e.target.value)}
+                      placeholder={isHe ? 'לדוגמה: כולל דירה ורכב' : 'e.g. Housing included, option for 2nd year'}
+                      className="w-full px-2 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Existing logged club offers */}
             {clubsOfferedTo.length > 0 ? (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {clubsOfferedTo.map(offer => {
                   const daysElapsed = getClubOfferDaysElapsed(
                     offer,
                     prospectToEdit?.updatedAt || prospectToEdit?.createdAt
                   );
                   const awaiting = isOfferAwaitingResponse(offer);
+                  const isExpanded = expandedOfferEditId === offer.id;
+                  const estComm = estimateOfferCommission(offer, defaultCurrency);
+                  const curr = offer.salaryCurrency || defaultCurrency;
+
                   return (
                     <div
                       key={offer.id}
-                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs"
+                      className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs overflow-hidden"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-slate-900 dark:text-white">
-                            {offer.clubName}
-                          </span>
-                          {awaiting ? (
-                            <span
-                              className={`px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums font-bold ${getClubOfferCounterStyle(
-                                daysElapsed
-                              )}`}
-                            >
-                              {isHe ? `${daysElapsed} י׳ ללא מענה` : `${daysElapsed}d no response`}
+                      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {offer.clubName}
                             </span>
-                          ) : (
-                            <span className="px-1.5 py-0.5 rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
-                              {offer.status === 'Interested'
-                                ? isHe ? 'מעוניינת' : 'Responded'
-                                : isHe ? 'נדחה' : 'Closed'}
-                            </span>
-                          )}
+                            {offer.moveType && (
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {getMoveTypeLabel(offer.moveType, language)}
+                              </span>
+                            )}
+                            {awaiting && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums font-bold ${getClubOfferCounterStyle(
+                                  daysElapsed
+                                )}`}
+                              >
+                                {isHe ? `${daysElapsed} י׳ ללא מענה` : `${daysElapsed}d`}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums flex flex-wrap items-center gap-x-1.5 mt-0.5">
+                            {offer.salaryMonthly ? (
+                              <span>
+                                {CURRENCY_SYMBOLS[curr]}
+                                {offer.salaryMonthly.toLocaleString('en-US')}
+                                {isHe ? '/חודש' : '/mo'}
+                              </span>
+                            ) : null}
+                            {offer.contractMonths ? (
+                              <span>· {offer.contractMonths}m</span>
+                            ) : null}
+                            {offer.commissionPct ? (
+                              <span>· {offer.commissionPct}%</span>
+                            ) : null}
+                            {estComm > 0 ? (
+                              <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                ({isHe ? 'עמלה משוערת ' : 'est. '}
+                                {formatDealMoney(estComm, defaultCurrency, defaultCurrency)})
+                              </span>
+                            ) : null}
+                            {offer.responseDeadline && (
+                              <span>· {isHe ? 'דדליין' : 'Due'} {offer.responseDeadline}</span>
+                            )}
+                            {offer.notes && (
+                              <span className="font-sans truncate max-w-[200px]">· {offer.notes}</span>
+                            )}
+                          </div>
                         </div>
-                        {offer.notes && (
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate mt-0.5">
-                            {offer.notes}
-                          </span>
-                        )}
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedOfferEditId(prev => (prev === offer.id ? null : offer.id))
+                            }
+                            className={`px-2 py-1 text-[11px] font-semibold rounded border transition-colors ${
+                              isExpanded
+                                ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900'
+                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {isHe ? 'תנאים' : 'Terms'}
+                          </button>
+
+                          <input
+                            type="date"
+                            value={offer.date || ''}
+                            onChange={e => handleUpdateOfferField(offer.id, 'date', e.target.value)}
+                            title={isHe ? 'תאריך שליחת הצעה' : 'Offer Sent Date'}
+                            className="px-2 py-1 text-[11px] font-mono tabular-nums rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                          />
+
+                          <select
+                            value={offer.status}
+                            onChange={e =>
+                              handleUpdateOfferField(
+                                offer.id,
+                                'status',
+                                e.target.value as ClubOfferStatus
+                              )
+                            }
+                            className="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
+                          >
+                            {OFFER_STATUS_OPTIONS.map(o => (
+                              <option key={o.value} value={o.value}>
+                                {isHe ? o.he : o.en}
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveOffer(offer.id)}
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            title={isHe ? 'הסר הצעה' : 'Remove offer'}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <input
-                          type="date"
-                          value={offer.date || ''}
-                          onChange={e => handleUpdateOfferDate(offer.id, e.target.value)}
-                          title={isHe ? 'תאריך שליחת הצעה' : 'Offer Sent Date'}
-                          className="px-2 py-1 text-[11px] font-mono tabular-nums rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-                        />
-
-                        <select
-                          value={offer.status}
-                          onChange={e =>
-                            handleUpdateOfferStatus(offer.id, e.target.value as ClubOfferStatus)
-                          }
-                          className="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
-                        >
-                          {OFFER_STATUS_OPTIONS.map(o => (
-                            <option key={o.value} value={o.value}>
-                              {isHe ? o.he : o.en}
-                            </option>
-                          ))}
-                        </select>
-
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveOffer(offer.id)}
-                          className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                          title={isHe ? 'הסר הצעה' : 'Remove offer'}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      {isExpanded && (
+                        <div className="px-3 py-2.5 bg-slate-50/70 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-6 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'סוג מעבר' : 'Move Type'}
+                            </label>
+                            <select
+                              value={offer.moveType || 'Permanent'}
+                              onChange={e =>
+                                handleUpdateOfferField(
+                                  offer.id,
+                                  'moveType',
+                                  e.target.value as DealMoveType
+                                )
+                              }
+                              className="w-full px-1.5 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                            >
+                              {DEAL_MOVE_TYPE_OPTIONS.map(m => (
+                                <option key={m.value} value={m.value}>
+                                  {isHe ? m.he : m.en}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'שכר חודשי' : 'Salary / mo'}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={offer.salaryMonthly ?? ''}
+                              onChange={e =>
+                                handleUpdateOfferField(
+                                  offer.id,
+                                  'salaryMonthly',
+                                  parsePositiveNum(e.target.value)
+                                )
+                              }
+                              className="w-full px-1.5 py-1 text-[11px] font-mono tabular-nums rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'מטבע' : 'Currency'}
+                            </label>
+                            <select
+                              value={offer.salaryCurrency || defaultCurrency}
+                              onChange={e =>
+                                handleUpdateOfferField(
+                                  offer.id,
+                                  'salaryCurrency',
+                                  e.target.value as Currency
+                                )
+                              }
+                              className="w-full px-1.5 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                            >
+                              <option value="EUR">EUR</option>
+                              <option value="USD">USD</option>
+                              <option value="ILS">ILS</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'חודשים' : 'Months'}
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={72}
+                              value={offer.contractMonths ?? ''}
+                              onChange={e =>
+                                handleUpdateOfferField(
+                                  offer.id,
+                                  'contractMonths',
+                                  parsePositiveNum(e.target.value)
+                                )
+                              }
+                              className="w-full px-1.5 py-1 text-[11px] font-mono tabular-nums rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'דמי העברה' : 'Transfer Fee'}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={offer.transferFee ?? ''}
+                              onChange={e =>
+                                handleUpdateOfferField(
+                                  offer.id,
+                                  'transferFee',
+                                  parsePositiveNum(e.target.value)
+                                )
+                              }
+                              className="w-full px-1.5 py-1 text-[11px] font-mono tabular-nums rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'עמלה %' : 'Comm. %'}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={30}
+                              step="0.5"
+                              value={offer.commissionPct ?? ''}
+                              onChange={e =>
+                                handleUpdateOfferField(
+                                  offer.id,
+                                  'commissionPct',
+                                  parsePositiveNum(e.target.value)
+                                )
+                              }
+                              className="w-full px-1.5 py-1 text-[11px] font-mono tabular-nums rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div className="col-span-1 sm:col-span-2">
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'דמי הכשרה' : 'Training Comp'}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={offer.trainingCompensation ?? ''}
+                              onChange={e =>
+                                handleUpdateOfferField(
+                                  offer.id,
+                                  'trainingCompensation',
+                                  parsePositiveNum(e.target.value)
+                                )
+                              }
+                              className="w-full px-1.5 py-1 text-[11px] font-mono tabular-nums rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div className="col-span-1 sm:col-span-2">
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'דדליין' : 'Deadline'}
+                            </label>
+                            <input
+                              type="date"
+                              value={offer.responseDeadline || ''}
+                              onChange={e =>
+                                handleUpdateOfferField(
+                                  offer.id,
+                                  'responseDeadline',
+                                  e.target.value || undefined
+                                )
+                              }
+                              className="w-full px-1.5 py-1 text-[11px] font-mono tabular-nums rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                          <div className="col-span-2 sm:col-span-2">
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                              {isHe ? 'הערה' : 'Note'}
+                            </label>
+                            <input
+                              type="text"
+                              value={offer.notes || ''}
+                              onChange={e =>
+                                handleUpdateOfferField(
+                                  offer.id,
+                                  'notes',
+                                  e.target.value || undefined
+                                )
+                              }
+                              className="w-full px-1.5 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -747,7 +1456,7 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
               <div className="text-[11px] text-slate-500 dark:text-slate-400 italic">
                 {isHe
                   ? 'טרם תועדו הצעות לקבוצות. ניתן להוסיף קבוצה למעלה.'
-                  : 'No club pitches logged yet. Add clubs above to track offers.'}
+                  : 'No club offers logged yet. Add a club above to track status and terms.'}
               </div>
             )}
           </div>
@@ -759,8 +1468,8 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
                 <Banknote className="w-3.5 h-3.5 text-emerald-600" />
                 <span>
                   {isHe
-                    ? 'ציפיות שכר / תנאים כספיים (אופציונלי)'
-                    : 'Salary Expectations / Financial Terms (Optional)'}
+                    ? 'ציפיות שכר / תנאים כלליים (אופציונלי)'
+                    : 'Salary Expectations / General Terms (Optional)'}
                 </span>
               </label>
               <input
@@ -825,12 +1534,8 @@ export const ForeignProspectModal: React.FC<ForeignProspectModalProps> = ({
               className="px-5 py-2 text-xs sm:text-sm font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs transition-colors"
             >
               {prospectToEdit
-                ? isHe
-                  ? 'שמור שינויים'
-                  : 'Save Changes'
-                : isHe
-                ? 'שמור מועמדת זרה'
-                : 'Add Foreign Prospect'}
+                ? isHe ? 'שמור שינויים' : 'Save Changes'
+                : isHe ? 'שמור עסקה' : 'Save Deal'}
             </button>
           </div>
         </form>

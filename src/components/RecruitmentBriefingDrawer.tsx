@@ -17,7 +17,7 @@ import {
   getYouthBadgeColor
 } from '../translations/translations';
 import { isEuCountry } from '../data/countries';
-import { formatSalary } from '../utils/currency';
+import { formatSalary, CURRENCY_SYMBOLS } from '../utils/currency';
 import { ISRAELI_WOMEN_CLUBS, formatWomenClubValue } from '../data/womenClubs';
 import { ISRAELI_MALE_YOUTH_CLUBS, formatMaleClubValue, loadCustomMaleClubs } from '../data/maleClubs';
 import {
@@ -27,14 +27,20 @@ import {
 } from './ForeignProspectModal';
 import {
   WINDOW_RELEVANCE_OPTIONS,
+  getDealType,
+  getDealTypeMeta,
+  getMoveTypeLabel,
   getWindowRelevanceMeta,
   getWindowRelevanceLabel,
   getClubOfferDaysElapsed,
   isOfferAwaitingResponse,
   getClubOfferCounterStyle,
-  getForeignProspectOfferSummary
+  getForeignProspectOfferSummary,
+  estimateOfferCommission,
+  formatDealMoney
 } from '../utils/foreignProspectUtils';
 import { ClubCrestBadge } from './ClubNameWatermark';
+import { PlayerAvatarCircle } from './DashboardVisuals';
 import {
   ChevronLeft,
   ChevronRight,
@@ -43,6 +49,9 @@ import {
   Play,
   MessageSquare,
   UserCheck,
+  UserPlus,
+  RefreshCw,
+  CheckCircle2,
   Building2,
   Plus,
   ExternalLink,
@@ -75,10 +84,11 @@ interface RecruitmentBriefingDrawerProps {
   onOpenConversationLog?: (prospect: TalkProspect) => void;
   onSignProspectToRoster?: (prospect: TalkProspect) => void;
   onUpdateProspectStage?: (prospect: TalkProspect, nextStage: TalkStage) => void;
-  // Foreign placement callbacks
+  // Foreign placement / Deal callbacks
   onEditForeignProspect?: (prospect: ForeignProspect) => void;
   onUpdateForeignProspect?: (prospect: ForeignProspect) => void;
   onRequestDeleteForeignProspect?: (prospect: ForeignProspect) => void;
+  onApplyDealToRoster?: (deal: ForeignProspect) => void;
   language: Language;
   currency: Currency;
 }
@@ -109,6 +119,7 @@ export const RecruitmentBriefingDrawer: React.FC<RecruitmentBriefingDrawerProps>
   onEditForeignProspect,
   onUpdateForeignProspect,
   onRequestDeleteForeignProspect,
+  onApplyDealToRoster,
   language,
   currency
 }) => {
@@ -160,16 +171,12 @@ export const RecruitmentBriefingDrawer: React.FC<RecruitmentBriefingDrawerProps>
     const isEu =
       isEuCountry(fp.nationalityPassport) || fp.passportCategory === 'EU Passport';
     const windowMeta = getWindowRelevanceMeta(fp.windowRelevance);
-    const offerSummary = getForeignProspectOfferSummary(fp);
+    const dealType = getDealType(fp);
+    const dealTypeMeta = getDealTypeMeta(dealType);
+    const isLinked = Boolean(fp.linkedPlayerId && fp.linkedRosterType);
+    const offerSummary = getForeignProspectOfferSummary(fp, new Date(), currency);
     const customMaleClubs = isMale ? loadCustomMaleClubs() : [];
     const maleSuggestions = isMale ? [...ISRAELI_MALE_YOUTH_CLUBS, ...customMaleClubs] : [];
-
-    const initials = fp.fullName
-      .split(' ')
-      .map(s => s[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
 
     const getMarketLabel = (val: string) => {
       const found = TARGET_MARKET_OPTIONS.find(m => m.value === val);
@@ -273,8 +280,12 @@ export const RecruitmentBriefingDrawer: React.FC<RecruitmentBriefingDrawerProps>
           <div className="flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gold-300 whitespace-nowrap">
-                <Globe className="w-3.5 h-3.5" />
-                <span>{isHe ? 'שיבוץ זרים ובינלאומי' : 'Foreign Placement Briefing'}</span>
+                {dealType === 'renewal' ? (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                ) : (
+                  <Globe className="w-3.5 h-3.5" />
+                )}
+                <span>{isHe ? dealTypeMeta.he : dealTypeMeta.en}</span>
               </span>
               {offerSummary.awaitingCount > 0 && (
                 <span className="text-[11px] font-mono tabular-nums text-amber-300 whitespace-nowrap">
@@ -322,9 +333,12 @@ export const RecruitmentBriefingDrawer: React.FC<RecruitmentBriefingDrawerProps>
           {/* Player Identity Row */}
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 text-gold-300 font-bold text-sm flex items-center justify-center shrink-0">
-                {initials}
-              </div>
+              <PlayerAvatarCircle
+                name={fp.fullName}
+                photoUrl={fp.photoUrl}
+                size="lg"
+                ring={dealType === 'renewal' ? 'emerald' : dealType === 'client_move' ? 'gold' : 'sky'}
+              />
 
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -410,21 +424,67 @@ export const RecruitmentBriefingDrawer: React.FC<RecruitmentBriefingDrawerProps>
               </span>
               <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate block">
                 {fp.currentLeague}
+                {fp.currentContractExpiryDate && (
+                  <>
+                    {' '}· {isHe ? 'סיום חוזה' : 'Exp.'}{' '}
+                    <span className="font-mono tabular-nums">{fp.currentContractExpiryDate}</span>
+                  </>
+                )}
               </span>
             </div>
 
             <div>
               <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
-                {isHe ? 'יעדי שיבוץ ושכר' : 'Target Markets & Salary'}
+                {isHe ? 'יעדי שיבוץ ועמלה משוערת' : 'Targets & Est. Commission'}
               </span>
               <span className="font-semibold text-slate-900 dark:text-white block mt-0.5 truncate">
                 {(fp.targetMarkets || []).map(getMarketLabel).join(' · ')}
               </span>
               <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400 block">
-                {fp.salaryExpectations || (isHe ? 'ציפיות שכר לא הוזנו' : 'Salary TBD')}
+                {offerSummary.estimatedCommission > 0
+                  ? `${isHe ? 'עמלה משוערת ' : 'Est. comm. '}${formatDealMoney(offerSummary.estimatedCommission, currency, currency)}`
+                  : fp.salaryExpectations || (isHe ? 'ציפיות שכר לא הוזנו' : 'Salary TBD')}
               </span>
             </div>
           </div>
+
+          {offerSummary.hasSigned && onApplyDealToRoster && (
+            <div className="flex items-center justify-between gap-2 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {fp.rosterApplied
+                      ? isHe ? 'הסגל עודכן מהעסקה' : 'Synced to Roster'
+                      : isHe ? 'עסקה נחתמה — מוכן לעדכון סגל' : 'Deal Signed — Ready to Sync'}
+                  </span>
+                </div>
+                {fp.rosterAppliedAt && (
+                  <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                    {fp.rosterAppliedAt}
+                  </span>
+                )}
+              </div>
+              {!fp.rosterApplied && (
+                <button
+                  type="button"
+                  onClick={() => onApplyDealToRoster(fp)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white shrink-0 whitespace-nowrap"
+                >
+                  {isLinked ? (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  ) : (
+                    <UserPlus className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isLinked
+                      ? isHe ? 'עדכן סגל' : 'Update Roster'
+                      : isHe ? 'הוסף לסגל' : 'Add to Roster'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Clubs Offered To & Per-Club Response Tracker */}
           <div className="space-y-3">
@@ -597,18 +657,56 @@ export const RecruitmentBriefingDrawer: React.FC<RecruitmentBriefingDrawerProps>
                           ) : (
                             <span
                               className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold whitespace-nowrap ${
-                                offer.status === 'Interested'
+                                offer.status === 'Signed' || offer.status === 'Terms Agreed'
                                   ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                  : offer.status === 'Offer Received'
+                                  ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                  : offer.status === 'Interested'
+                                  ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
                                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
                               }`}
                             >
-                              {offer.status === 'Interested'
-                                ? isHe ? 'מעוניינת' : 'Responded'
-                                : isHe ? 'נדחה' : 'Declined'}
+                              {OFFER_STATUS_OPTIONS.find(o => o.value === offer.status)?.[isHe ? 'he' : 'en'] || offer.status}
                             </span>
                           )}
                         </div>
                       </div>
+
+                      {(offer.moveType || offer.salaryMonthly || offer.contractMonths || offer.transferFee || offer.trainingCompensation || offer.commissionPct || offer.responseDeadline) && (
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                          {offer.moveType && (
+                            <span className="font-sans font-semibold text-slate-600 dark:text-slate-400">
+                              {getMoveTypeLabel(offer.moveType, language)}
+                            </span>
+                          )}
+                          {offer.salaryMonthly ? (
+                            <span>
+                              {CURRENCY_SYMBOLS[offer.salaryCurrency || currency]}
+                              {offer.salaryMonthly.toLocaleString('en-US')}/mo
+                            </span>
+                          ) : null}
+                          {offer.contractMonths ? <span>· {offer.contractMonths}m</span> : null}
+                          {offer.transferFee ? (
+                            <span>· {isHe ? 'העברה' : 'Fee'} {formatDealMoney(offer.transferFee, offer.salaryCurrency || currency, currency)}</span>
+                          ) : null}
+                          {offer.trainingCompensation ? (
+                            <span>· {isHe ? 'הכשרה' : 'Comp.'} {formatDealMoney(offer.trainingCompensation, offer.salaryCurrency || currency, currency)}</span>
+                          ) : null}
+                          {offer.commissionPct ? (
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                              · {offer.commissionPct}%
+                              {estimateOfferCommission(offer, currency) > 0
+                                ? ` (${formatDealMoney(estimateOfferCommission(offer, currency), currency, currency)})`
+                                : ''}
+                            </span>
+                          ) : null}
+                          {offer.responseDeadline && (
+                            <span className="text-amber-700 dark:text-amber-400">
+                              · {isHe ? 'דדליין' : 'Due'} {offer.responseDeadline}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       {offer.notes && (
                         <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">

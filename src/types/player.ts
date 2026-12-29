@@ -422,6 +422,10 @@ export type TargetMarketOption =
   | 'Israel - National League'
   | 'Europe';
 
+export type DealType = 'inbound' | 'client_move' | 'renewal';
+
+export type DealMoveType = 'Permanent' | 'Loan' | 'Free' | 'Trial' | 'Renewal';
+
 export type ForeignNegotiationStatus =
   | 'Initial Contact'
   | 'In Talks to Sign'
@@ -430,7 +434,14 @@ export type ForeignNegotiationStatus =
   | 'Signed with Agency'
   | 'Offered to Clubs';
 
-export type ClubOfferStatus = 'Sent' | 'Reviewing' | 'Interested' | 'Declined';
+export type ClubOfferStatus =
+  | 'Sent'
+  | 'Reviewing'
+  | 'Interested'
+  | 'Offer Received'
+  | 'Terms Agreed'
+  | 'Signed'
+  | 'Declined';
 
 export interface ClubOfferEntry {
   id: string;
@@ -438,10 +449,26 @@ export interface ClubOfferEntry {
   status: ClubOfferStatus;
   date?: string;
   notes?: string;
+  moveType?: DealMoveType;
+  salaryMonthly?: number;
+  salaryCurrency?: Currency;
+  contractMonths?: number;
+  transferFee?: number;
+  trainingCompensation?: number;
+  commissionPct?: number;
+  commissionAmount?: number;
+  responseDeadline?: string;
 }
 
 export interface ForeignProspect {
   id: string;
+  dealType?: DealType;
+  linkedPlayerId?: string;
+  linkedRosterType?: 'female' | 'male';
+  photoUrl?: string;
+  currentContractExpiryDate?: string;
+  rosterApplied?: boolean;
+  rosterAppliedAt?: string;
   fullName: string;
   gender?: PlayerGender;
   nationalityPassport: string;
