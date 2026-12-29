@@ -2192,16 +2192,28 @@ export default function App() {
     if (currentUser && !permissions.canEditTracker) return;
     const existing = trackedPlayers.find(p => p.id === playerId);
     if (!existing) return;
+    const gameIncrement = minutes > 0 ? 1 : 0;
     const nextMinutes = existing.minutesPlayed + minutes;
-    const updatedPlayer: TrackedPlayer = { ...existing, minutesPlayed: nextMinutes };
+    const nextPlayed = existing.matchesPlayed + gameIncrement;
+    const nextEligible = existing.matchesEligible + gameIncrement;
+    const updatedPlayer: TrackedPlayer = {
+      ...existing,
+      minutesPlayed: nextMinutes,
+      matchesPlayed: nextPlayed,
+      matchesEligible: nextEligible,
+    };
     setTrackedPlayers(prev => prev.map(p => (p.id === playerId ? updatedPlayer : p)));
     if (currentUser && workspaceUid) {
       saveTrackedPlayerToFirestore(workspaceUid, updatedPlayer).catch(handleBackgroundQuotaError);
     }
     mirrorTrackerStatsToRosterPlayer(updatedPlayer);
     showToast(language === 'he' 
-      ? `⏱️ נוספו ${minutes} דקות עבור ${existing.name}! (סה״כ: ${nextMinutes} דק׳)` 
-      : `⏱️ +${minutes} minutes recorded for ${existing.name}! (Total: ${nextMinutes}m)`);
+      ? (gameIncrement > 0
+          ? `⏱️ נוספו ${minutes} דקות ומשחק 1 עבור ${existing.name}! (סה״כ: ${nextMinutes} דק׳ · ${nextPlayed}/${nextEligible} משחקים)`
+          : `⏱️ נוספו ${minutes} דקות עבור ${existing.name}! (סה״כ: ${nextMinutes} דק׳)`)
+      : (gameIncrement > 0
+          ? `⏱️ +${minutes}m & +1 game recorded for ${existing.name}! (Total: ${nextMinutes}m · ${nextPlayed}/${nextEligible} games)`
+          : `⏱️ +${minutes} minutes recorded for ${existing.name}! (Total: ${nextMinutes}m)`));
   };
 
   const handleQuickAddMatch = (playerId: string) => {
