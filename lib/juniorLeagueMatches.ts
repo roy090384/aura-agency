@@ -579,7 +579,7 @@ export async function fetchYouthMatchesFromJuniorLeague(
     }
   >();
 
-  const fetchedRows = await runWithConcurrency(competitionsToFetch, 16, async (entry) => {
+  const fetchedRows = await runWithConcurrency(competitionsToFetch, 8, async (entry) => {
     if (entry.competitionType === 'cup') {
       const res = await getCupMatches(entry.competitionName, forceRefresh);
       return {

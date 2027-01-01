@@ -63,8 +63,32 @@ async function startServer() {
         nationality: typeof p?.nationality === 'string' ? p.nationality.slice(0, 64) : undefined,
       })).filter((item: NextMatchRequestItem) => Boolean(item.key && item.playerId && item.rosterType === 'female'));
 
+      const withItemTimeout = async (item: NextMatchRequestItem) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          return await Promise.race([
+            lookupNextMatch(item, forceRefresh),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new Error('Lookup timeout')), 16000);
+            }),
+          ]);
+        } catch {
+          return {
+            key: item.key,
+            playerId: item.playerId,
+            rosterType: item.rosterType,
+            status: 'not_found' as const,
+            lookupLinks: [],
+            fetchedAt: new Date().toISOString(),
+            errorMessage: 'Lookup timed out.',
+          };
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      };
+
       const results = await Promise.all(
-        items.map((item) => lookupNextMatch(item, forceRefresh))
+        items.map((item) => withItemTimeout(item))
       );
 
       res.status(200).json({
@@ -97,13 +121,30 @@ async function startServer() {
         youthCategory: typeof p?.youthCategory === 'string' ? (p.youthCategory.slice(0, 16) as any) : undefined,
       })).filter((p: YouthMatchRequestPlayer) => Boolean(p.id && p.name));
 
-      const result = await fetchYouthMatchesFromJuniorLeague(players, {
-        daysAhead,
-        forceRefresh,
-      });
+      let youthTimer: ReturnType<typeof setTimeout> | undefined;
+      let result;
+      try {
+        result = await Promise.race([
+          fetchYouthMatchesFromJuniorLeague(players, {
+            daysAhead,
+            forceRefresh,
+          }),
+          new Promise<never>((_, reject) => {
+            youthTimer = setTimeout(() => reject(new Error('Youth matches timeout')), 22000);
+          }),
+        ]);
+      } finally {
+        if (youthTimer) clearTimeout(youthTimer);
+      }
 
       res.status(200).json(result);
     } catch (err: any) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('timeout')) {
+        console.warn('POST /api/youth-matches timed out; advising client retry.');
+        res.status(503).json({ error: 'JuniorLeague lookup timed out; please retry.' });
+        return;
+      }
       console.error('Error in POST /api/youth-matches:', err);
       res.status(500).json({ error: 'Failed to load youth matches from JuniorLeague.' });
     }

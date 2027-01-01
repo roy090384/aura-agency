@@ -72,6 +72,32 @@ const MAX_WATCHED_PLAYERS = 24;
 const PAGE_SIZE = 4;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const LIVE_WINDOW_PAST_MS = 2 * 60 * 60 * 1000;
+const FEMALE_FETCH_CHUNK_SIZE = 6;
+const RETRYABLE_HTTP_STATUSES = new Set([502, 503, 504]);
+
+async function fetchWithTransientRetry(
+  url: string,
+  init: RequestInit,
+  maxRetries = 2
+): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await fetch(url, init);
+      if (!RETRYABLE_HTTP_STATUSES.has(res.status) || attempt === maxRetries) {
+        return res;
+      }
+    } catch (err) {
+      lastError = err;
+      if (attempt === maxRetries) {
+        throw err;
+      }
+    }
+    const delayMs = attempt === 0 ? 700 : 1600;
+    await new Promise(resolve => setTimeout(resolve, delayMs));
+  }
+  throw lastError instanceof Error ? lastError : new Error('Network request failed');
+}
 
 function resolveYouthTier(player: Player): SupportedYouthMatchTier | null {
   const yc = player.youthCategory;
@@ -464,56 +490,80 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
       setIsLoadingFemale(true);
       setFetchError(null);
       try {
-        const res = await fetch('/api/next-match', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            forceRefresh,
-            players: itemsToFetch.map(item => ({
-              key: item.key,
-              playerId: item.player.id,
-              rosterType: 'female',
-              playerName: item.player.name,
-              clubName: getPlayerPlayingClubName(item.player),
-              league: item.player.league,
-              youthCategory: item.player.youthCategory || 'Senior',
-              nationality: item.player.nationality
-            }))
-          })
-        });
-
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+        const chunks: FemaleRosterOption[][] = [];
+        for (let i = 0; i < itemsToFetch.length; i += FEMALE_FETCH_CHUNK_SIZE) {
+          chunks.push(itemsToFetch.slice(i, i + FEMALE_FETCH_CHUNK_SIZE));
         }
 
-        const data = await res.json();
-        const results: NextMatchInfo[] = Array.isArray(data?.results) ? data.results : [];
+        let anySuccess = false;
+        let anyQuotaLimited = false;
+        let anyNotFound = false;
+        let lastErr: unknown = null;
 
-        if (data?.geminiQuotaLimited && results.some(r => r.status === 'not_found')) {
+        for (const chunk of chunks) {
+          try {
+            const res = await fetchWithTransientRetry('/api/next-match', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                forceRefresh,
+                players: chunk.map(item => ({
+                  key: item.key,
+                  playerId: item.player.id,
+                  rosterType: 'female',
+                  playerName: item.player.name,
+                  clubName: getPlayerPlayingClubName(item.player),
+                  league: item.player.league,
+                  youthCategory: item.player.youthCategory || 'Senior',
+                  nationality: item.player.nationality
+                }))
+              })
+            });
+
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status}`);
+            }
+
+            const data = await res.json();
+            const results: NextMatchInfo[] = Array.isArray(data?.results) ? data.results : [];
+            anySuccess = true;
+
+            if (data?.geminiQuotaLimited && results.some(r => r.status === 'not_found')) {
+              anyQuotaLimited = true;
+              anyNotFound = true;
+            }
+
+            if (results.length > 0) {
+              setMatchMap(prev => {
+                const next = { ...prev };
+                for (const r of results) {
+                  if (r?.key) {
+                    next[r.key] = r;
+                  }
+                }
+                saveCachedMatches(next);
+                return next;
+              });
+            }
+          } catch (chunkErr) {
+            lastErr = chunkErr;
+          }
+        }
+
+        if (anyQuotaLimited && anyNotFound) {
           setFetchError(
             isHe
               ? 'מכסת החיפוש החכם הגיעה לתקרה הזמנית; מוצגים לוחות 365Scores, FotMob ו-TheSportsDB.'
               : 'AI search fallback reached quota limit; showing live 365Scores, FotMob & TheSportsDB feeds.'
           );
+        } else if (!anySuccess && lastErr) {
+          console.warn('Could not refresh next women matches after retries:', lastErr);
+          setFetchError(
+            isHe
+              ? 'לא ניתן היה לעדכן את משחקי הנשים מאתרי הספורט כרגע.'
+              : "Could not reach women's sports schedule lookup service right now."
+          );
         }
-
-        setMatchMap(prev => {
-          const next = { ...prev };
-          for (const r of results) {
-            if (r?.key) {
-              next[r.key] = r;
-            }
-          }
-          saveCachedMatches(next);
-          return next;
-        });
-      } catch (err) {
-        console.error('Failed to fetch next women matches:', err);
-        setFetchError(
-          isHe
-            ? 'לא ניתן היה לעדכן את משחקי הנשים מאתרי הספורט כרגע.'
-            : "Could not reach women's sports schedule lookup service right now."
-        );
       } finally {
         setIsLoadingFemale(false);
       }
@@ -528,39 +578,38 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
         return;
       }
 
-      if (!forceRefresh) {
-        try {
-          const cachedRaw = localStorage.getItem(YOUTH_MATCHES_CACHE_KEY);
-          if (cachedRaw) {
-            const parsed = JSON.parse(cachedRaw) as {
-              fingerprint: string;
-              cachedAt: number;
-              payload: YouthMatchesApiResponse;
-            };
-            if (
-              parsed &&
-              parsed.fingerprint === youthRosterFingerprint &&
-              Date.now() - parsed.cachedAt < YOUTH_CACHE_TTL_MS &&
-              Array.isArray(parsed.payload?.matches)
-            ) {
+      let staleCachedMatches: YouthMatchTimelineItem[] | null = null;
+      try {
+        const cachedRaw = localStorage.getItem(YOUTH_MATCHES_CACHE_KEY);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw) as {
+            fingerprint: string;
+            cachedAt: number;
+            payload: YouthMatchesApiResponse;
+          };
+          if (parsed && parsed.fingerprint === youthRosterFingerprint && Array.isArray(parsed.payload?.matches)) {
+            staleCachedMatches = parsed.payload.matches;
+            if (!forceRefresh && Date.now() - parsed.cachedAt < YOUTH_CACHE_TTL_MS) {
               setYouthMatches(parsed.payload.matches);
               return;
             }
           }
-        } catch {
-          // ignore cache read errors
         }
+      } catch {
+        // ignore cache read errors
       }
 
-      setIsLoadingYouth(true);
-      try {
-        const res = await fetch('/api/youth-matches', {
+      const fetchYouthBatch = async (
+        entries: Array<{ player: Player; tier: SupportedYouthMatchTier }>,
+        refreshFlag: boolean
+      ): Promise<YouthMatchesApiResponse> => {
+        const res = await fetchWithTransientRetry('/api/youth-matches', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             daysAhead: 7,
-            forceRefresh,
-            players: eligibleMaleYouthPlayers.map(({ player, tier }) => ({
+            forceRefresh: refreshFlag,
+            players: entries.map(({ player, tier }) => ({
               id: player.id,
               name: player.name,
               photoUrl: player.photoUrl,
@@ -577,23 +626,83 @@ export const NextMatchWindow: React.FC<NextMatchWindowProps> = ({
           throw new Error(`HTTP ${res.status}`);
         }
 
-        const payload = (await res.json()) as YouthMatchesApiResponse;
-        setYouthMatches(Array.isArray(payload?.matches) ? payload.matches : []);
+        return (await res.json()) as YouthMatchesApiResponse;
+      };
+
+      setIsLoadingYouth(true);
+      try {
+        let payload: YouthMatchesApiResponse | null = null;
 
         try {
-          localStorage.setItem(
-            YOUTH_MATCHES_CACHE_KEY,
-            JSON.stringify({
-              fingerprint: youthRosterFingerprint,
-              cachedAt: Date.now(),
-              payload
-            })
-          );
-        } catch {
-          // ignore cache write errors
+          payload = await fetchYouthBatch(eligibleMaleYouthPlayers, forceRefresh);
+        } catch (firstErr) {
+          // Split by youth tier if the combined request still hits a gateway timeout
+          const byTier = new Map<
+            SupportedYouthMatchTier,
+            Array<{ player: Player; tier: SupportedYouthMatchTier }>
+          >();
+          for (const entry of eligibleMaleYouthPlayers) {
+            const list = byTier.get(entry.tier) || [];
+            list.push(entry);
+            byTier.set(entry.tier, list);
+          }
+
+          if (byTier.size > 1) {
+            const settled = await Promise.allSettled(
+              Array.from(byTier.values()).map(group => fetchYouthBatch(group, false))
+            );
+            const okPayloads = settled
+              .filter(
+                (r): r is PromiseFulfilledResult<YouthMatchesApiResponse> =>
+                  r.status === 'fulfilled'
+              )
+              .map(r => r.value);
+
+            if (okPayloads.length > 0) {
+              const mergedMap = new Map<string, YouthMatchTimelineItem>();
+              for (const p of okPayloads) {
+                for (const m of p.matches || []) {
+                  mergedMap.set(m.id, m);
+                }
+              }
+              payload = {
+                matches: Array.from(mergedMap.values()).sort(
+                  (a, b) => Date.parse(a.dateTime) - Date.parse(b.dateTime)
+                ),
+                coverage: okPayloads.flatMap(p => p.coverage || []),
+                scannedLeaguesCount: okPayloads.reduce((s, p) => s + (p.scannedLeaguesCount || 0), 0),
+                relevantClubsCount: okPayloads.reduce((s, p) => s + (p.relevantClubsCount || 0), 0),
+                daysAhead: 7,
+                fetchedAt: new Date().toISOString()
+              };
+            } else {
+              throw firstErr;
+            }
+          } else {
+            throw firstErr;
+          }
+        }
+
+        if (payload) {
+          setYouthMatches(Array.isArray(payload.matches) ? payload.matches : []);
+          try {
+            localStorage.setItem(
+              YOUTH_MATCHES_CACHE_KEY,
+              JSON.stringify({
+                fingerprint: youthRosterFingerprint,
+                cachedAt: Date.now(),
+                payload
+              })
+            );
+          } catch {
+            // ignore cache write errors
+          }
         }
       } catch (err) {
-        console.error('Failed to load JuniorLeague youth matches for dashboard:', err);
+        console.warn('Could not refresh JuniorLeague youth matches for dashboard after retries:', err);
+        if (staleCachedMatches) {
+          setYouthMatches(staleCachedMatches);
+        }
       } finally {
         setIsLoadingYouth(false);
       }

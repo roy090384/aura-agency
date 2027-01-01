@@ -666,13 +666,17 @@ async function lookupViaGeminiSearchGrounding(
         .filter(Boolean)
         .join('\n');
 
-      const response = await ai.models.generateContent({
+      const aiCallPromise = ai.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
           tools: [{ googleSearch: {} }],
         },
       });
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('Gemini search timeout')), 10000);
+      });
+      const response = await Promise.race([aiCallPromise, timeoutPromise]);
 
       const rawText = (response.text || '').trim();
       const jsonMatch = rawText.match(/\{[\s\S]*\}/);
@@ -754,11 +758,16 @@ async function lookupViaGeminiSearchGrounding(
   };
 
   let result: Omit<NextMatchResult, 'key' | 'playerId' | 'rosterType' | 'lookupLinks' | 'fetchedAt'> | null = null;
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined;
   const task = geminiQueue.then(async () => {
     result = await runSerialized();
   });
   geminiQueue = task.catch(() => undefined);
-  await task;
+  const waitBudget = new Promise<void>((resolve) => {
+    releaseTimer = setTimeout(resolve, 12000);
+  });
+  await Promise.race([task, waitBudget]);
+  if (releaseTimer) clearTimeout(releaseTimer);
   return result;
 }
 
